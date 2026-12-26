@@ -1,0 +1,9 @@
+node_modules/
+dist/
+.shots/
+keys/
+release/
+Claude outputs/
+.DS_Store
+*.tsbuildinfo
+dist-web/

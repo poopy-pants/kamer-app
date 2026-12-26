@@ -1,0 +1,110 @@
+import { lazy, Suspense, useEffect } from 'react'
+import { PlanCanvas } from './canvas/PlanCanvas'
+import { goTo, here, storeys } from './model/storeys'
+import { Floors } from './ui/Floors'
+import { Calc } from './ui/Calc'
+import { GroundBar } from './ui/Yard'
+import { Layouts } from './ui/Layouts'
+import { drawGround, Zoom, pickPhoto, Rail, showStairs, toggleLibrary, TopBar } from './ui/Bars'
+import { Dialogs } from './ui/Dialogs'
+import { DOCK, SidePanel } from './ui/Inspector'
+import { Library } from './ui/Library'
+import { UpdatePrompt } from './ui/UpdatePrompt'
+import { backToWall } from './model/fit'
+import { copySelected, cutSelected, duplicate, groupSelected, layoutOf, paste, patchItems, removeSelected, selectAll, setMode, startKitchen, turnSelected, ungroupSelected, useStore } from './store'
+import { exportPng, exportSvg, isDesktop, openPath, openPlanFile, savePlanFile } from './services/files'
+const View3D = lazy(() => import('./canvas/View3D').then((m) => ({ default: m.View3D })))
+
+const TOOL_KEYS = { v: 'select', r: 'room', w: 'wall', d: 'door', n: 'window', t: 'tape' } as const
+/** Undo and redo work wherever the cursor is, except in a box you're part-way through typing in: there they undo the typing. */
+function undoKeys(e: KeyboardEvent) {
+  const k = e.key.toLowerCase(), s = useStore.getState(), el = e.target as HTMLElement
+  if (!(e.metaKey || e.ctrlKey) || (k !== 'z' && k !== 'y') || s.dialog) return
+  if (el.matches?.('input:not([type=range]), textarea') && !el.matches('.scrub:not([data-editing])')) return
+  e.preventDefault(); e.stopPropagation()
+  step(k === 'y' || e.shiftKey ? 'redo' : 'undo', 'key')
+}
+/** On a Mac the menu bar and the window can both hear the same Cmd+Z: whichever is second is passed over. */
+let lastStep = { from: '', at: 0 }
+function step(what: 'undo' | 'redo', from: 'key' | 'menu') {
+  const now = performance.now()
+  if (lastStep.from && lastStep.from !== from && now - lastStep.at < 120) return
+  lastStep = { from, at: now }; useStore.getState()[what]()
+}
+function menuStep(what: 'undo' | 'redo') {
+  const el = document.activeElement as HTMLElement | null
+  if (el?.matches('input:not([type=range]), textarea') && !el.matches('.scrub:not([data-editing])')) document.execCommand(what)
+  else if (!useStore.getState().dialog) step(what, 'menu')
+}
+function keys(e: KeyboardEvent) {
+  const s = useStore.getState(), el = e.target as HTMLElement, k = e.key.toLowerCase(), cmd = e.metaKey || e.ctrlKey
+  if (cmd && k === 's') { e.preventDefault(); return void savePlanFile() }
+  if (s.carry?.held && !cmd && !el.closest?.('input, textarea, select')) {
+    const by = { q: -90, e: 90, '[': -15, ']': 15 }[k]
+    if (by) { e.preventDefault(); return s.set({ carry: { ...s.carry, turn: (s.carry.turn ?? 0) + by } }) }
+    if (k === 'escape') { e.preventDefault(); return s.set({ carry: null }) }
+  }
+  if (cmd && k === 'o') { e.preventDefault(); return void openPlanFile() }
+  if (el.closest?.('input, textarea, select, [role=dialog]') || s.dialog) return
+  if (cmd) {
+    const run = { x: cutSelected, d: duplicate, c: copySelected, v: () => paste(), a: selectAll, g: () => (e.shiftKey ? ungroupSelected() : groupSelected()), p: () => s.set({ dialog: 'print' }), n: () => s.set({ dialog: 'new' }), ',': () => s.set({ dialog: 'settings' }), '1': () => setMode('all'), '2': () => setMode('build'), '3': () => setMode('furnish'), '0': () => window.dispatchEvent(new Event('kamer:fit')), '=': () => window.dispatchEvent(new CustomEvent('kamer:zoom', { detail: 1.25 })), '-': () => window.dispatchEvent(new CustomEvent('kamer:zoom', { detail: 0.8 })) }[k]
+    if (run) { e.preventDefault(); run() }
+    return
+  }
+  const items = s.sel?.type === 'item' ? s.sel.ids : []
+  if (s.prefs.mode === 'furnish' && 'rwdnpslg'.includes(k)) return s.say('That’s for the building. Switch to Everything or Structure.')
+  if (s.prefs.mode === 'build' && k === 'k') return s.say('Kitchens are furniture. Switch to Everything or Furniture.')
+  if (k in TOOL_KEYS && s.view === '2d') return s.set({ tool: TOOL_KEYS[k as keyof typeof TOOL_KEYS], ...(k !== 'v' ? { sel: null } : {}) })
+  if (k.startsWith('arrow') && items.length) {
+    e.preventDefault()
+    const n = e.shiftKey ? 10 : 1, x = k === 'arrowleft' ? -n : k === 'arrowright' ? n : 0, y = k === 'arrowup' ? -n : k === 'arrowdown' ? n : 0
+    return patchItems(items, (i) => (i.locked ? {} : { x: i.x + x, y: i.y + y }), !e.repeat)
+  }
+  const floor = (by: number) => { const n = storeys(s.plan).find((q) => q.level === here(s.plan).level + by); if (n) { s.edit((p) => goTo(p, n.id), false); s.set({ sel: null }) } }
+  const run = {
+    q: () => turnSelected(-90), e: () => turnSelected(90), '[': () => turnSelected(-15), ']': () => turnSelected(15),
+    b: () => items.length && patchItems(items, (i) => (i.locked ? {} : backToWall(i, s.geo) ?? {})),
+    a: () => s.set({ tool: 'zone', sel: null, carry: null, view: '2d' }), c: () => s.set({ calc: !s.calc }), h: () => { const on = !(s.prefs.names || s.prefs.dims); s.setPrefs({ names: on, dims: on }); s.say(on ? 'Names and sizes are showing' : 'Names and sizes are hidden. H brings them back.') }, g: drawGround, k: () => startKitchen(), f: toggleLibrary, s: showStairs, i: () => { s.setPrefs({ panel: s.prefs.panel === 'show' ? 'auto' : 'show' }); s.set({ peek: false }) }, p: pickPhoto, pageup: () => floor(1), pagedown: () => floor(-1),
+    m: () => { s.setPrefs({ magnet: !s.prefs.magnet }); s.say(s.prefs.magnet ? 'Magnet off' : 'Magnet on') }, l: () => { s.setPrefs({ lockWalls: !s.prefs.lockWalls }); s.say(s.prefs.lockWalls ? 'Walls unlocked' : 'Walls locked') },
+    '?': () => s.set({ dialog: 'keys' }), '/': () => s.set({ dialog: 'keys' }), '0': () => window.dispatchEvent(new Event('kamer:fit')), '3': () => s.set({ view: s.view === '2d' ? '3d' : '2d', tool: 'select' }),
+    delete: removeSelected, backspace: removeSelected, escape: () => s.gap ? s.set({ gap: null }) : s.set(s.tool !== 'select' ? { tool: 'select', kitchen: null } : { sel: null }),
+  }[k]
+  if (run) { e.preventDefault(); run() }
+}
+
+export function App() {
+  const { view, prefs, toast, tool } = useStore()
+  useEffect(() => { document.documentElement.dataset.theme = prefs.theme }, [prefs.theme])
+  useEffect(() => { window.addEventListener('keydown', undoKeys, true); window.addEventListener('keydown', keys); return () => { window.removeEventListener('keydown', undoKeys, true); window.removeEventListener('keydown', keys) } }, [])
+  // the Mac menu bar, and plans opened from Finder or Explorer
+  useEffect(() => {
+    if (!isDesktop) return
+    const off: (() => void)[] = []; let gone = false
+    void (async () => {
+      const { listen } = await import('@tauri-apps/api/event'), { invoke } = await import('@tauri-apps/api/core')
+      const keep = (f: () => void) => (gone ? f() : off.push(f))
+      const open = async () => { for (const p of await invoke<string[]>('take_opened_files')) await openPath(p) }
+      keep(await listen('open-plan', open))
+      keep(await listen<string>('menu', ({ payload }) => { const { set } = useStore.getState(); ({ new: () => set({ dialog: 'new' }), open: openPlanFile, save: savePlanFile, 'export-png': exportPng, 'export-svg': exportSvg, settings: () => set({ dialog: 'settings' }), undo: () => menuStep('undo'), redo: () => menuStep('redo'), duplicate, print: () => set({ dialog: 'print' }), keys: () => set({ dialog: 'keys' }) } as Record<string, () => void>)[payload]?.() }))
+      await open()
+    })()
+    return () => { gone = true; off.forEach((f) => f()) }
+  }, [])
+  return (
+    <main className="absolute inset-0 overflow-hidden">
+      {view === '2d' ? <>
+        <div className="absolute inset-y-0 left-0" style={{ right: prefs.panel === 'show' ? DOCK : 0 }}>
+          <PlanCanvas /><Library /><Rail />
+          <div className={`pointer-events-none absolute bottom-4 right-4 flex justify-center [&>*]:pointer-events-auto ${prefs.library && tool === 'select' ? 'left-[364px]' : 'left-[76px]'}`}>{tool === 'yard' ? <GroundBar /> : <div className="glass mr-[210px] flex h-10 items-center gap-1 rounded-full p-1"><Floors />{prefs.mode !== 'build' && <span className="mx-0.5 h-5 w-px bg-line" />}<Layouts /></div>}</div>
+          {tool !== 'yard' && <div className="absolute bottom-4 right-4 flex flex-col items-end gap-2"><Calc /><Zoom labels /></div>}
+        </div>
+        <SidePanel />
+      </> : <Suspense fallback={<p className="absolute inset-0 grid place-items-center text-muted">Building the room…</p>}><View3D /><div className="absolute bottom-4 right-4 flex flex-col items-end gap-2"><Calc /><Zoom /></div></Suspense>}
+      {isDesktop && navigator.userAgent.includes('Mac') && <div data-tauri-drag-region className="absolute inset-x-0 top-0 z-10 h-[68px]" />}
+      <TopBar />
+      <Dialogs />
+      {toast && <p role="status" style={{ left: view === '2d' && prefs.panel === 'show' ? `calc(50% - ${DOCK / 2}px)` : '50%' }} className={`pointer-events-none absolute ${tool === 'select' ? 'top-[76px]' : 'top-[118px]'} z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 font-medium text-panel`}>{toast}</p>}
+      <UpdatePrompt />
+    </main>
+  )
+}
