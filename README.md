@@ -6,43 +6,48 @@
 
 ## What it does
 
-- **Rooms to your exact sizes.** Start with a rectangle or an L, or draw wall by wall: type a length, press Tab, type the angle of the corner, press Enter. Sizes are measured inside the room, the way you'd hold a tape measure.
-- **About 200 pieces of furniture** at everyday sizes, including South African bed sizes. Drag them in, then change any size, colour or name.
-- **Make your own** from a width, depth and height. It's kept in My furniture for next time.
-- **Will it fit?** Anything that overlaps, goes into a wall or blocks a door turns red, and Kamer says by how much. Click an item to see the space around it, or type the gap you want.
-- **Trace a photo.** Lay a photo of a floor plan under your drawing, drag along one wall you know the length of, and draw over it. It can lie on the floor in 3D too.
-- **Right-click anything** for what you can do with it, like sending one piece under another. Alt+drag makes a copy.
-- **Curved walls.** Choose a wall and drag the round handle beside it, up to a semicircle. Doors and windows go on curved walls too, and there's a round room to start from.
-- **Sixteen floors:** planks, herringbone, parquet, laminate, tiles, marble, terrazzo, concrete, carpet and more, in any colour, with tile size, grout and direction.
-- **Stairs** in seven styles: straight, with a landing, L, U, winding, spiral and curved. Each side can be open, a railing, or a wall up to the ceiling. Set the steps, and Kamer says how high and deep each step is.
-- **More than one floor.** Up to four. The floor below shows faintly while you draw, and stairs cut their own opening.
-- **Three modes.** Everything, Structure (the furniture shows faintly, and turns red where a wall hits it) or Furniture (the building can’t be moved). Only the tools you need are shown.
-- **Room to use things.** Kamer says when something fits but there’s too little space to open it, sit down or get into bed.
-- **Furniture list** with sizes, by room, to copy or save for a spreadsheet.
-- **Tables with chairs.** Dining, patio and bar tables come with their chairs round them, as one group. Change how many in the side panel, or switch it off above the tables in the list.
-- **Layouts.** Try the same rooms with different furniture. X flips between two, ⌥1 to 9 picks one, the Layouts menu has them all, and Y puts up to four side by side, on the plan or in 3D.
-- **Kitchens.** Under Kitchen in the furniture list: pick a wall and Kamer fills it exactly, round the corners too. Click any unit to change it for a sink, a stove, a dishwasher and so on.
-- **Outside.** Driveways, lawns, paving, flower beds and pools, with edging and rounded corners, and trees, hedges and fences to go with them.
-- **A patio with steps** down to the garden, level with the house or at a height of its own.
-- **Same thing, another size.** Pick a TV, a sofa or a sink and choose another one like it in the side panel.
-- **Name parts of an open room**, each with its own floor if you like.
-- **Inside, outer and boundary walls.** Two clicks draw one wall, and it can end anywhere.
-- **A calculator** that understands lengths (`3.2m + 45cm`), with a history.
-- **Compare layouts** side by side. The layout button sits beside the floor buttons (G, 1, 2).
-- **Pick a room** by its name, or by double-clicking its floor. A single click only lets go of what was selected.
-- **Curtains and blinds** on any window: cloth, sheer, roller or venetian, as far open as you like.
-- **Furniture by room.** Sort the list by type or by room. Name a room and Kamer suggests what goes in it, in English or Afrikaans.
-- **Colours** for walls, single walls, doors, window frames and the outside of the house.
-- **Print to scale.** Save a PDF at 1:50, 1:100 and so on, for A4, A3 or A2.
-- **Layouts.** Try different arrangements of the same room and switch between them.
+**Will it fit?** Anything that overlaps, goes into a wall or blocks a door turns red, and Kamer says by how much. It also tells you when something fits but there's too little space to open it, sit down or get into bed.
+
+New here? Kamer shows you round the first time. You can see that again under **Tutorial** in the plan menu.
+
+### Draw your home
+
+- **Rooms to your exact sizes.** Drag out a rectangle, start from an L or a round room, or draw wall by wall: type a length, press Tab, type the angle, press Enter. Sizes are measured inside the room, the way you'd hold a tape measure.
+- **Rooms snap together.** Start anywhere on a wall that's there and the new room lines up with it and shares it.
+- **Inside, outer and boundary walls,** each with its own thickness. Two clicks draw one, it can end anywhere, and it can be curved.
+- **Doors and windows** of every sort, on curved walls too, with curtains and blinds that open as far as you like.
+- **Up to four floors.** The one below shows faintly while you draw, and stairs cut their own opening. Stairs come in seven styles, with railings or walls, and Kamer works out the steps.
+- **Trace a photo.** Lay a photo of a floor plan under your drawing, drag along one wall you know the length of, and draw over it.
+- **Sixteen kinds of floor:** planks, herringbone, tiles, marble, carpet and more, in any colour. Parts of an open room can have their own name and floor.
+- **Outside.** Lawns, driveways, paving, flower beds, pools, and a patio with steps down to the garden. Each has a name on the plan, so call it Front garden or Braai area if you like.
+
+### Furnish it
+
+- **About 200 pieces of furniture** at everyday sizes, South African bed sizes included. Change any size, colour or name, swap one for another like it, or make your own.
+- **Tables come with their chairs,** as one group. Choose how many, and slide them in under the table when space is tight.
+- **Kitchens.** Pick a wall and Kamer fills it exactly, round the corners too. Click any unit to change it for a sink, a stove, a dishwasher and so on. The button is under Kitchen in the furniture list.
+- **Furniture by room.** Name a room, in English or Afrikaans, and Kamer suggests what goes in it.
+- **Layouts.** Try the same rooms with different furniture, flip between two of them, or see up to four side by side, on the plan or in 3D.
+- **Right-click anything** for what you can do with it, like sending one piece under another.
+
+### See it and share it
+
 - **3D.** Look from above, or walk through the house at eye height, up the stairs too.
-- **Doors, windows, a tape measure,** a magnet that pulls furniture flush to walls, undo, and export to PNG or SVG.
-- **Drag any number** left or right to change it, or click it to type.
-- Centimetres, metres, millimetres, or feet and inches. You can type any of them at any time: `3.2m`, `320`, `10'6"`.
+- **Print to scale.** Save a PDF at 1:50, 1:100 and so on, for A4, A3 or A2. Or save a picture (PNG) or a drawing (SVG).
+- **Furniture list** with sizes, by room, to copy or save for a spreadsheet.
+
+### Handy
+
+- **Three modes.** Everything, Structure (the furniture shows faintly, and turns red where a wall hits it) or Furniture (the building can't be moved).
+- **Centimetres, metres, millimetres, or feet and inches.** You can type any of them at any time: `3.2m`, `320`, `10'6"`. Or drag a number left or right to change it.
+- **A calculator** that understands lengths (`3.2m + 45cm`), with a history.
+- **Light and dark,** in Settings.
 
 | From above | Walking inside |
 | --- | --- |
 | <img src="docs/3d.png" alt="The flat in 3D" /> | <img src="docs/walk.png" alt="Standing in the lounge" /> |
+
+<p align="center"><img src="docs/layouts.png" alt="Two layouts of the same flat, side by side in 3D" width="900" /></p>
 
 ## Install
 
@@ -50,11 +55,19 @@ Get the [latest release](https://github.com/poopy-pants/kamer-app/releases/lates
 
 **The first time on a Mac,** it won't open because Kamer isn't registered with Apple. Drag it to Applications, open it, click **Done**, then go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
 
+**Updates.** When there's a new version, Kamer shows a small bar with **Update and restart**. Your plans stay as they are. You can turn this off in Settings.
+
 ## Keyboard
 
 Press `?` in Kamer for the full list, undo and copy included.
 
-`F` furniture in or out · `I` side panel in or out · Backspace deletes what's chosen, a room or a whole floor included · `P` trace a photo · Page Up/Down change floor · `V` select · `R` room · `W` walls · `D` door · `N` window · `T` measure · `Q`/`E` turn 90° · `[`/`]` turn 15° · `B` back against the wall · arrows move 1 cm (Shift: 10 cm) · `M` magnet · `L` lock walls · `3` plan or 3D · `0` show everything · hold Shift while turning for 15° steps, or while moving to ignore snapping
+| | |
+| --- | --- |
+| **Tools** | `V` select · `R` room · `W` walls · `D` door · `N` window · `S` stairs · `K` kitchen · `G` outside · `A` name part of a room · `T` measure · `P` trace a photo · `C` calculator |
+| **Furniture** | `Q` / `E` turn 90° · `[` / `]` turn 15° · `B` back against the wall · arrows move 1 cm (Shift: 10 cm) · Alt+drag makes a copy · Backspace deletes |
+| **Layouts** | `X` flip between the last two · `Y` side by side · `⌥1` to `⌥9` pick one (Alt on Windows and Linux) |
+| **View** | `3` plan or 3D · `0` show everything · `H` names and sizes · `F` furniture list · `I` side panel · Page Up / Down change floor |
+| **Snapping** | `M` magnet · `L` lock walls · hold Alt while drawing, or Shift while moving, to ignore snapping |
 
 ## For developers
 
