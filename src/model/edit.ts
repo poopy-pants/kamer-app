@@ -34,9 +34,10 @@ export function addWall(p: Plan, a: string, b: string, t: number, flip = false, 
   if (a === b || p.walls.some((w) => (w.a === a && w.b === b) || (w.a === b && w.b === a))) return
   const w = { id: uid(), a, b, t, ...(flip ? { flip } : {}), ...(low ? { low } : {}) }; p.walls.push(w); return w.id
 }
-export function addLoop(p: Plan, pts: Pt[], t: number) {
+/** t: one thickness, or one for each side in turn. */
+export function addLoop(p: Plan, pts: Pt[], t: number | number[]) {
   const ids = pts.map((q) => { const n = { id: uid(), ...q }; p.nodes.push(n); return n.id })
-  ids.forEach((id, i) => p.walls.push({ id: uid(), a: id, b: ids[(i + 1) % ids.length], t }))
+  ids.forEach((id, i) => p.walls.push({ id: uid(), a: id, b: ids[(i + 1) % ids.length], t: typeof t === 'number' ? t : t[i] }))
 }
 export function removeWalls(p: Plan, ids: string[]) {
   p.walls = p.walls.filter((w) => !ids.includes(w.id))

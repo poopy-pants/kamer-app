@@ -8,6 +8,7 @@ import type { Gap } from './model/edit'
 import { removeWalls } from './model/edit'
 import { backToWall, findIssues, magnet, perchHeight } from './model/fit'
 import { below, here, removeStorey, SLAB, stairwells, storeys } from './model/storeys'
+import { chairsAt, SEAT, seatFor, seatsOf, spread } from './model/seats'
 import { isStairs } from './model/stairs'
 import type { Issue } from './model/fit'
 import { sideAt, swapUnit, WISHES } from './model/kitchen'
@@ -16,8 +17,8 @@ import { isStructure, mayItem, mayOpening, mayTool, seen } from './model/modes'
 import type { Mode } from './model/modes'
 import { mend, emptyPlan, keepPlan, lastPlan, read, write } from './model/plans'
 
-export interface Prefs { unit: Unit; theme: 'dark' | 'light'; magnet: boolean; lockWalls: boolean; dims: boolean; wallT: number; autoUpdate: boolean; library: boolean; panel: 'show' | 'auto'; sort: 'type' | 'room'; mode: Mode; ghosts: boolean; space: boolean; names: boolean; joined: boolean; wallKind: 'in' | 'out' | 'yard' }
-const defaults: Prefs = { unit: 'cm', theme: 'dark', magnet: true, lockWalls: false, dims: true, wallT: 11, autoUpdate: true, library: true, panel: 'show', sort: 'type', mode: 'all', ghosts: true, space: true, names: true, joined: false, wallKind: 'in' }
+export interface Prefs { unit: Unit; theme: 'dark' | 'light'; magnet: boolean; lockWalls: boolean; dims: boolean; wallT: number; autoUpdate: boolean; library: boolean; panel: 'show' | 'auto'; sort: 'type' | 'room'; mode: Mode; ghosts: boolean; space: boolean; names: boolean; joined: boolean; wallKind: 'in' | 'out' | 'yard'; seats: boolean }
+const defaults: Prefs = { unit: 'cm', theme: 'dark', magnet: true, lockWalls: false, dims: true, wallT: 11, autoUpdate: true, library: true, panel: 'show', sort: 'type', mode: 'all', ghosts: true, space: true, names: true, joined: false, wallKind: 'in', seats: true }
 
 interface State {
   plan: Plan; geo: Geo; past: Plan[]; future: Plan[]
@@ -40,6 +41,10 @@ interface State {
   /** the side panel is out for now, though it isn't set to stay */
   peek: boolean
   calc: boolean
+  /** the layouts being looked at next to each other */
+  beside: string[] | null
+  /** which step of the tutorial is showing */
+  tour: number | null
   /** the end of the wall a measurement in the side panel is about, while you point at it */
   end: 0 | 1 | null
   walking: boolean
@@ -94,7 +99,7 @@ export const useStore = create<State>((set, get) => {
   const plan = first ?? emptyPlan()
   return {
     plan, geo: solve(plan), past: [], future: [], sel: null, tool: 'select', view: '2d', cam: { x: 0, y: 0, k: 1 },
-    prefs: { ...defaults, ...read('kamer:prefs', {}) }, mine: read('kamer:mine', []), dialog: first ? null : 'new', editing: null, toast: null, carry: null, hint: null, gap: null, kitchen: null, walkAt: null, ground: 'brick', focusLen: 0, peek: false, calc: false, end: null, walking: false, apart: false, section: 'Seating',
+    prefs: { ...defaults, ...read('kamer:prefs', {}) }, mine: read('kamer:mine', []), dialog: first ? null : 'new', editing: null, toast: null, carry: null, hint: null, gap: null, kitchen: null, walkAt: null, ground: 'brick', focusLen: 0, peek: false, calc: false, beside: null, tour: null, end: null, walking: false, apart: false, section: 'Seating',
     set: (p) => set({ ...((p.sel || p.tool) && !p.gap ? { gap: null } : {}), ...allowed(p, get()) }),
     setPrefs: (p) => { const prefs = { ...get().prefs, ...p }; write('kamer:prefs', prefs); set({ prefs }) },
     setMine: (mine) => { write('kamer:mine', mine); set({ mine }) },
@@ -103,7 +108,7 @@ export const useStore = create<State>((set, get) => {
     mark: () => set({ past: step(), future: [] }),
     undo: () => { const { past, plan: now, future } = get(); if (past.length) { put(past[past.length - 1], true); set({ past: past.slice(0, -1), future: [now, ...future], ...allowed({ sel: still(get()) }, get()) }) } },
     redo: () => { const { past, plan: now, future } = get(); if (future.length) { put(future[0], true); set({ past: [...past, now], future: future.slice(1), ...allowed({ sel: still(get()) }, get()) }) } },
-    load: (p) => { flush(); set({ past: [], future: [], sel: null, tool: 'select', dialog: null, carry: null, hint: null, kitchen: null }); mend(p); put(p, true); window.dispatchEvent(new Event('kamer:fit')) },
+    load: (p) => { flush(); set({ past: [], future: [], sel: null, tool: 'select', beside: null, dialog: null, carry: null, hint: null, kitchen: null }); mend(p); put(p, true); window.dispatchEvent(new Event('kamer:fit')) },
     say: (toast) => { clearTimeout(toastTimer); set({ toast }); toastTimer = window.setTimeout(() => set({ toast: null }), 4000) },
   }
 })
@@ -123,9 +128,36 @@ export const layoutOf = (p: Plan): Layout => p.layouts.find((l) => l.id === p.ac
 export const useItems = () => { const items = useStore((s) => layoutOf(s.plan).items), mode = useStore((s) => s.prefs.mode); return useMemo(() => seen(mode, items), [mode, items]) }
 const S = () => useStore.getState()
 const shownItems = () => { const { plan, prefs } = S(); return seen(prefs.mode, layoutOf(plan).items) }
+/* Going between the layouts of the same rooms */
+let before: string | null = null
+/** Shows another layout: its name, or its number counted from 0. The view stays where it is. */
+export function showLayout(to: string | number, tell = false) {
+  const { plan, edit, set, say } = S(), l = typeof to === 'number' ? plan.layouts[to] : plan.layouts.find((q) => q.id === to)
+  if (!l) return say(plan.layouts.length < 2 ? 'There’s only one layout so far. Copy it from the layouts button, then flip between the two.' : `There are ${plan.layouts.length} layouts.`)
+  if (l.id !== plan.active) { before = plan.active; edit((p) => { p.active = l.id }, false); set({ sel: null, hint: null, kitchen: null }) }
+  if (tell) say(`${plan.layouts.indexOf(l) + 1}. ${l.name}`)
+}
+/** Back to the one you were on before, again and again. */
+export function flipLayout() {
+  const { layouts, active } = S().plan, at = layouts.findIndex((l) => l.id === active), was = layouts.findIndex((l) => l.id === before && l.id !== active)
+  showLayout(layouts.length < 2 ? 1 : was >= 0 ? was : (at + 1) % layouts.length, true)
+}
+/** Which layouts are next to each other: the ones asked for that are still there, filled up to four. */
+export const panesOf = (p: Plan, ids: string[] | null): Layout[] => {
+  const picked = (ids ?? []).map((id) => p.layouts.find((l) => l.id === id)).filter((l): l is Layout => !!l), rest = p.layouts.filter((l) => !picked.includes(l)).sort((a, b) => Number(b.id === p.active) - Number(a.id === p.active))
+  const all = [...picked, ...rest].slice(0, 4); return ids?.length ? all : all.sort((a, b) => p.layouts.indexOf(a) - p.layouts.indexOf(b))
+}
+export const gridOf = (n: number) => ({ cols: n > 1 ? 2 : 1, rows: n > 2 ? 2 : 1 })
+export function toggleBeside() {
+  const { plan, beside, set, say, prefs } = S()
+  if (beside) return set({ beside: null })
+  if (prefs.mode === 'build') return say('Layouts are furniture. Switch to Everything or Furniture.')
+  if (plan.layouts.length < 2) return showLayout(1)
+  set({ beside: [], tool: 'select', sel: null, carry: null, hint: null, kitchen: null })
+}
 export function setMode(mode: Mode) {
   const { setPrefs, set, section, sel, tool } = S()
-  setPrefs({ mode }); set({ sel, tool, carry: null, hint: null, kitchen: null, section: mode === 'build' ? 'Stairs' : section === 'Stairs' || section === 'Building parts' ? 'Seating' : section })
+  setPrefs({ mode }); set({ ...(mode === 'build' ? { beside: null } : {}), sel, tool, carry: null, hint: null, kitchen: null, section: mode === 'build' ? 'Stairs' : section === 'Stairs' || section === 'Building parts' ? 'Seating' : section })
 }
 
 export const itemFrom = (p: Preset, at: Pt): Item => ({ id: uid(), kind: p.kind, name: p.name, w: p.w, d: p.d, h: p.h, z: p.z ?? 0, color: p.color, rot: 0, x: at.x, y: at.y, ...p.opt })
@@ -133,18 +165,33 @@ export const itemFrom = (p: Preset, at: Pt): Item => ({ id: uid(), kind: p.kind,
 export function landing(p: Preset, at: Pt, turn = 0): Item {
   const { geo, prefs, plan, cam } = S(), i = itemFrom(p, at), items = layoutOf(plan).items
   i.rot = ((turn % 360) + 360) % 360
+  // with its chairs round it, it's the chairs that come up against things
+  const n = prefs.seats ? seatsOf(p) : 0; if (n) Object.assign(i, spread(p, seatFor(p), n))
   if (prefs.magnet) {
-    if (!turn && !isStairs(p.kind) && !['rug', 'rrug', 'person', 'round', 'chair', 'office', 'stool', 'highchair', 'umbrella'].includes(p.kind)) Object.assign(i, backToWall(i, geo, i.d / 2 + 25) ?? {})
+    if (!turn && n) Object.assign(i, backToWall(i, geo, i.d / 2) ?? {}) // pushed into a wall: chairs and all, up against it
+    else if (!turn && !isStairs(p.kind) && !['rug', 'rrug', 'person', 'round', 'chair', 'office', 'stool', 'highchair', 'umbrella'].includes(p.kind)) Object.assign(i, backToWall(i, geo, i.d / 2 + 25) ?? {})
     const m = magnet(i, geo, items, 10 / cam.k); i.x = m.x; i.y = m.y
   }
-  i.z = perchHeight(i, items) ?? i.z
+  i.w = p.w; i.d = p.d; i.z = perchHeight(i, items) ?? i.z
   if (isStairs(p.kind) && !p.custom) i.h = plan.wallH + SLAB // up to the next floor
   return i
 }
 export function addItem(p: Preset, at: Pt, turn = 0) {
-  const i = landing(p, at, turn)
-  S().items((l) => (i.h <= 3 ? [i, ...l] : [...l, i]))
-  S().set({ sel: { type: 'item', ids: [i.id] }, tool: 'select' })
+  const [i, ...chairs] = landingSet(p, at, turn)
+  S().items((l) => (i.h <= 3 ? [i, ...l] : [...l, i, ...chairs]))
+  S().set({ sel: { type: 'item', ids: [i.id, ...chairs.map((c) => c.id)] }, tool: 'select' })
+}
+/** The same, with the chairs that come with a table. */
+export function landingSet(p: Preset, at: Pt, turn = 0): Item[] {
+  const i = landing(p, at, turn), n = S().prefs.seats ? seatsOf(p) : 0; if (!n) return [i]
+  i.group = uid(); return [i, ...chairsAt(i, seatFor(p), n, i.group)]
+}
+/** Puts this many chairs round a table, in place of the ones it has. change: something else about the table, like its size. */
+export function setChairs(id: string, n: number, change: Partial<Item> = {}) {
+  const { items, plan, sel, set } = S(), was = layoutOf(plan).items.find((i) => i.id === id); if (!was) return
+  const old = was.group ? layoutOf(plan).items.filter((i) => i.group === was.group && SEAT.has(i.kind)) : [], group = was.group ?? uid(), t = { ...was, ...change, group: n || was.group ? group : undefined }, fresh = chairsAt(t, old[0] ?? seatFor(t), n, group).map((c, k) => (old[k] ? { ...old[k], x: c.x, y: c.y, rot: c.rot } : c)), gone = new Set(old.map((i) => i.id))
+  items((l) => [...l.filter((i) => !gone.has(i.id)).map((i) => (i.id === id ? t : i)), ...fresh])
+  if (sel?.type === 'item' && (sel.ids.length > 1 || !old.length)) set({ sel: { type: 'item', ids: withGroup([id], layoutOf(S().plan).items) } })
 }
 /** Adds something without being told where: the clear spot nearest the middle of the biggest room, against a wall if it's that sort of thing. */
 export function addSomewhere(p: Preset, middle: Pt) {
@@ -152,7 +199,7 @@ export function addSomewhere(p: Preset, middle: Pt) {
   const spots: Pt[] = [], wells = stairwells(below(plan))
   for (let x = -10; x <= 10; x++) for (let y = -10; y <= 10; y++) { const q = { x: c.x + x * 35, y: c.y + y * 35 }; if (!room || inside(q, room.poly)) spots.push(q) }
   spots.sort((a, b) => dist(a, c) - dist(b, c))
-  const clear = p.h <= 3 ? c : spots.find((q) => { const i = landing(p, q); return (!room || inside(i, room.poly)) && !findIssues([...items, i], geo, wells).some((n) => n.id === i.id || n.other === i.id) })
+  const clear = p.h <= 3 ? c : spots.find((q) => { const l = landingSet(p, q); if (l.length > 1) l.push({ ...l[0], id: 'all', kind: 'box', ...spread(p, seatFor(p), l.length - 1), group: undefined }); const ids = new Set(l.map((i) => i.id)); return (!room || l.every((i) => inside(i, room.poly))) && !findIssues([...items, ...l], geo, wells).some((n) => (ids.has(n.id) || ids.has(n.other ?? '')) && !(ids.has(n.id) && ids.has(n.other ?? ''))) })
   addItem(p, clear ?? c)
 }
 export function patchItems(ids: string[], fn: (i: Item) => Partial<Item>, step = true) { S().items((l) => l.map((i) => (ids.includes(i.id) ? { ...i, ...fn(i) } : i)), step) }

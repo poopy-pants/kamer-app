@@ -145,14 +145,14 @@ export const Sizes = memo(function Sizes({ geo, k, look, unit: u, skip }: { geo:
   return <>{[...geo.byId.values()].filter((w) => w.wall.low && !w.curved && w.len * k > 60 && !skip?.includes(w.wall.id)).map((w) => <Tape key={w.wall.id} {...add(add(w.a, w.dir, w.len / 2), w.out, w.wall.t + 14 / k)} angle={(Math.atan2(w.dir.y, w.dir.x) * 180) / Math.PI} text={fmt(w.len, u)} k={k} look={look} data-size={w.wall.id} style={{ cursor: 'pointer' }} />)}{geo.rooms.flatMap((r) => r.edges.filter((e) => e.len * k > 46 && !skip?.includes(e.wall)).map((e, n) => <Tape key={r.key + e.wall + n} {...sizeSpot(geo, e, k)} text={fmt(e.len, u)} k={k} look={look} data-size={e.wall} style={{ cursor: 'pointer' }} />))}</>
 })
 /** A room's name, on a small card: beside the house where the room has an outside wall, in a corner of the room where it hasn't. faint: there's no clear spot for it, so it lets the furniture through. */
-export interface Tag { key: string; zone?: boolean; name: string; area: number; at: { x: number; y: number }; out?: boolean; short?: boolean; faint?: boolean }
+export interface Tag { key: string; zone?: boolean; yard?: boolean; name: string; area: number; at: { x: number; y: number }; out?: boolean; short?: boolean; faint?: boolean }
 export const tagSize = (name: string, short = false) => name.length * 7.3 + (short ? 20 : 72)
 const TAG = 24
-export const Names = memo(function Names({ tags, k, look, unit: u, picked }: { tags: Tag[]; k: number; look: Look; unit: Unit; picked?: string }) {
+export const Names = memo(function Names({ tags, k, look, unit: u, picked, still }: { still?: boolean; tags: Tag[]; k: number; look: Look; unit: Unit; picked?: string }) {
   return <>{tags.filter((r) => Math.sqrt(r.area) * k > (r.out ? 45 : 70)).map((r) => {
     const on = picked === r.key, w = tagSize(r.name, r.short)
     return (
-      <g key={r.key} {...(r.zone ? { 'data-zone': r.key, 'data-tag': '' } : { 'data-name': r.key })} data-out={r.out || undefined} transform={`translate(${r.at.x} ${r.at.y}) scale(${1 / k})`} className="name" style={{ cursor: 'pointer' }} pointerEvents={r.faint && !on ? 'none' : undefined} opacity={r.faint && !on ? 0.5 : 1}>
+      <g key={r.key} {...(r.yard ? { 'data-yard': r.key, 'data-tag': 1 } : r.zone ? { 'data-zone': r.key, 'data-tag': 1 } : { 'data-name': r.key })} data-out={r.out || undefined} transform={`translate(${r.at.x} ${r.at.y}) scale(${1 / k})`} className="name" style={{ cursor: 'pointer' }} pointerEvents={(r.faint && !on) || (still && r.yard) ? 'none' : undefined} opacity={r.faint && !on ? 0.5 : 1}>
         <rect x={-w / 2} y={-TAG / 2} width={w} height={TAG} rx={8} fill={on ? look.tape : '#ffffff'} fillOpacity={on ? 1 : 0.86} />
         <text textAnchor={r.short ? 'middle' : 'start'} x={r.short ? 0 : -w / 2 + 10} y={4.5} fontSize={12.5} fontWeight={600} fill="#23262c" fontFamily="-apple-system, 'Segoe UI', Inter, system-ui, sans-serif">{r.name}</text>
         {!r.short && <text textAnchor="end" x={w / 2 - 9} y={4.5} fontSize={11} fill="#4a4f58" fontFamily="-apple-system, 'Segoe UI', Inter, system-ui, sans-serif">{fmtArea(r.area, u)}</text>}
@@ -162,7 +162,7 @@ export const Names = memo(function Names({ tags, k, look, unit: u, picked }: { t
 })
 type P2 = { x: number; y: number }
 /** The names to show, each clear of the furniture and of each other. */
-export function tagsOf(geo: Geo, zones: Zone[], items: Item[], k: number, beside = true, dims = true): Tag[] {
+export function tagsOf(geo: Geo, zones: Zone[], items: Item[], k: number, beside = true, dims = true, yards: Yard[] = []): Tag[] {
   const stuff = items.filter((i) => i.h > 3 && i.z < 200).flatMap(footprint), taken: P2[][] = [], h = TAG / k
   const box = (c: P2, w: number, g = 0): P2[] => [{ x: c.x - w / 2 - g, y: c.y - h / 2 - g }, { x: c.x + w / 2 + g, y: c.y - h / 2 - g }, { x: c.x + w / 2 + g, y: c.y + h / 2 + g }, { x: c.x - w / 2 - g, y: c.y + h / 2 + g }]
   const swings = geo.openings.flatMap(leaves).map((l) => [l.hinge, l.closed, l.open])
@@ -195,7 +195,19 @@ export function tagsOf(geo: Geo, zones: Zone[], items: Item[], k: number, beside
   }
   const mine: Tag[] = zones.map((z) => { const o = outline(z); return { key: z.id, zone: true, name: z.name, area: areaOf(o), ...within(o, z.name) } })
   // an open room without a name, but with named areas in it, needs no name
-  return [...geo.rooms.filter((r) => r.name || !zones.some((z) => inside(heart(outline(z)), r.poly))).map((r): Tag => { const name = r.name || 'Room', at = beside ? outside(r, name) : null; return { key: r.key, name, area: r.area, ...(at ? { at, out: true } : within(r.poly, name)) } }), ...mine]
+  const all = [...geo.rooms.filter((r) => r.name || !zones.some((z) => inside(heart(outline(z)), r.poly))).map((r): Tag => { const name = r.name || 'Room', at = beside ? outside(r, name) : null; return { key: r.key, name, area: r.area, ...(at ? { at, out: true } : within(r.poly, name)) } }), ...mine]
+  // the ground outside: just its name, clear of the house and of whatever lies on top of it, or nowhere
+  const house = [...geo.rooms.map((r) => r.poly), ...geo.walls.map((w) => w.quad)], shapes = yards.map(outline)
+  yards.forEach((y, n) => {
+    const o = shapes[n], w = tagSize(y.name, true) / k, xs = o.map((p) => p.x), ys = o.map((p) => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys), wide = Math.max(...xs) - x0, high = Math.max(...ys) - y0
+    if (Math.min(wide, high) * k < TAG || Math.max(wide, high) * k < 70 || !y.name) return
+    // a lawn is named in its corner, a driveway in the middle
+    const big = wide * k > 420 && high * k > 260, c0 = heart(o), up = { x: c0.x, y: c0.y - 48 / k }, mid = high * k > 170 && inside(up, o) ? up : c0 /* clear of the sizes, once it's chosen */, off = [...house, ...taken, ...stuff], free = (c: P2) => { const b = box(c, w, 4 / k); return inside(c, o) && !off.some((q) => overlap(q, b) > 0.2) && !shapes.slice(n + 1).some((q) => inside(c, q)) }, at = labelSpot(o, big ? { x: x0 + w / 2 + 14 / k, y: y0 + 26 / k } : mid, w + 6 / k, h + 6 / k, [...house, ...shapes.slice(n + 1), ...stuff, ...swings, ...taken])
+      // too narrow for its name, like most driveways: across the middle, over the edges
+      ?? (big ? undefined : [mid, c0, { x: c0.x, y: c0.y + 48 / k }].find(free))
+    if (at) { taken.push(box(at, w, 4 / k)); all.push({ key: y.id, yard: true, name: y.name, area: Infinity, at, short: true }) }
+  })
+  return all
 }
 /** Named parts of an open room: a floor of their own if they have one, and a dotted edge. */
 export const Zones = memo(function Zones({ list, k, look, picked, at = 'z' }: { list: Zone[]; k: number; look: Look; picked?: string; at?: string }) {

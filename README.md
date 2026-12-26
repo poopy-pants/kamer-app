@@ -19,7 +19,9 @@
 - **Three modes.** Everything, Structure (the furniture shows faintly, and turns red where a wall hits it) or Furniture (the building can’t be moved). Only the tools you need are shown.
 - **Room to use things.** Kamer says when something fits but there’s too little space to open it, sit down or get into bed.
 - **Furniture list** with sizes, by room, to copy or save for a spreadsheet.
-- **Kitchens.** Pick a wall and Kamer fills it exactly, round the corners too. Click any unit to change it for a sink, a stove, a dishwasher and so on.
+- **Tables with chairs.** Dining, patio and bar tables come with their chairs round them, as one group. Change how many in the side panel, or switch it off above the tables in the list.
+- **Layouts.** Try the same rooms with different furniture. X flips between two, ⌥1 to 9 picks one, the Layouts menu has them all, and Y puts up to four side by side, on the plan or in 3D.
+- **Kitchens.** Under Kitchen in the furniture list: pick a wall and Kamer fills it exactly, round the corners too. Click any unit to change it for a sink, a stove, a dishwasher and so on.
 - **Outside.** Driveways, lawns, paving, flower beds and pools, with edging and rounded corners, and trees, hedges and fences to go with them.
 - **A patio with steps** down to the garden, level with the house or at a height of its own.
 - **Same thing, another size.** Pick a TV, a sofa or a sink and choose another one like it in the side panel.

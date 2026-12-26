@@ -1,215 +1,78 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download, X } from 'lucide-react'
+import { read, write } from '../model/plans'
 import { flush, useStore } from '../store'
 
 /**
- * When the desktop app opens, ask GitHub (poopy-pants/kamer-app releases) whether a newer Kamer exists.
- * If so, offer Update / Not now. Update downloads, installs, then quits and reopens Kamer.
- * In the browser build there is nothing to update, so this renders nothing.
+ * New versions, the same way Silo does it: shortly after opening, Kamer asks GitHub (poopy-pants/kamer-app releases).
+ * If there's a newer one, a small bar offers it. One click downloads it, puts it in place and opens Kamer again.
+ * Later means not until the version after that one. The web page version has nothing to update, so it shows nothing.
  */
-type UpdateHandle = Awaited<ReturnType<typeof import('@tauri-apps/plugin-updater').check>>
-
-type Phase =
-  | { kind: 'idle' }
-  | { kind: 'available' }
-  | { kind: 'downloading'; done: number; total: number | null }
-  | { kind: 'installing' }
-  | { kind: 'restarting' }
-  | { kind: 'error'; message: string }
+type Found = NonNullable<Awaited<ReturnType<typeof import('@tauri-apps/plugin-updater').check>>>
+/** progress: null while nothing is happening, 0 to 1 while it downloads, 1 while it's put in place. size: in bytes, once GitHub has said. */
+type Doing = { progress: number | null; size: number | null; error: string | null }
+const IDLE: Doing = { progress: null, size: null, error: null }
 
 export const isDesktop = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
-
 const CHECK_EVENT = 'kamer:check-updates'
-/** Ask GitHub right now and report the result (used by the “Check for updates” button). */
+/** Ask GitHub right now and say what it found (the button in Settings). */
 export const checkForUpdatesNow = () => window.dispatchEvent(new Event(CHECK_EVENT))
 
 export function UpdatePrompt() {
-  const [phase, setPhase] = useState<Phase>({ kind: 'idle' })
-  const update = useRef<NonNullable<UpdateHandle> | null>(null)
+  const [found, setFound] = useState<Found | null>(null), [doing, setDoing] = useState<Doing>(IDLE), busy = useRef(false)
 
   useEffect(() => {
     if (!isDesktop) return
-    let cancelled = false
-    const run = async (manual: boolean) => {
-      const toast = useStore.getState().say
-      if (manual) toast('Checking GitHub for updates…')
+    let gone = false
+    const ask = async (byHand: boolean) => {
+      const { say } = useStore.getState(); if (busy.current) return
       try {
-        const { check } = await import('@tauri-apps/plugin-updater')
-        const found = await check({ timeout: 15000 })
-        if (cancelled) return
-        if (found) {
-          update.current = found
-          useStore.getState().set({ toast: null })
-          setPhase({ kind: 'available' })
-        } else if (manual) {
-          const { getVersion } = await import('@tauri-apps/api/app')
-          toast(`You have the latest version (Kamer ${await getVersion()})`)
-        }
-      } catch (err) {
-        // On launch stay quiet (offline, GitHub unreachable…); when asked, say what happened.
-        console.warn('Update check failed:', err)
-        if (manual && !cancelled) toast('Couldn’t check for updates — no update file on GitHub yet, or you’re offline')
+        const { check } = await import('@tauri-apps/plugin-updater'), u = await check({ timeout: 15000 })
+        if (gone) return
+        if (!u) { if (byHand) { const { getVersion } = await import('@tauri-apps/api/app'); say(`Kamer ${await getVersion()} is the latest version.`) } return }
+        if (!byHand && read('kamer:later', '') === u.version) return
+        setDoing(IDLE); setFound(u)
+      } catch (e) {
+        console.warn('Looking for updates failed:', e) // by itself it stays quiet: you may just be offline
+        if (byHand && !gone) say('Kamer couldn’t reach GitHub. Check your connection and try again.')
       }
     }
-    const t = window.setTimeout(() => useStore.getState().prefs.autoUpdate && run(false), 1200)
-    const onManual = () => run(true)
-    window.addEventListener(CHECK_EVENT, onManual)
-    return () => {
-      cancelled = true
-      window.clearTimeout(t)
-      window.removeEventListener(CHECK_EVENT, onManual)
-    }
+    const t = window.setTimeout(() => { if (useStore.getState().prefs.autoUpdate) void ask(false) }, 5000), byHand = () => void ask(true)
+    window.addEventListener(CHECK_EVENT, byHand)
+    return () => { gone = true; window.clearTimeout(t); window.removeEventListener(CHECK_EVENT, byHand) }
   }, [])
 
-  const dismiss = () => {
-    setPhase({ kind: 'idle' })
-  }
-
+  if (!found) return null
+  const later = () => { write('kamer:later', found.version); setFound(null) }
   const install = async () => {
-    const u = update.current
-    if (!u) return
-    setPhase({ kind: 'downloading', done: 0, total: null })
+    if (busy.current) return
+    busy.current = true; setDoing({ ...IDLE, progress: 0 })
+    let done = 0, size: number | null = null
     try {
-      let done = 0
-      let total: number | null = null
-      await u.downloadAndInstall((ev) => {
-        if (ev.event === 'Started') {
-          total = ev.data.contentLength ?? null
-          setPhase({ kind: 'downloading', done: 0, total })
-        } else if (ev.event === 'Progress') {
-          done += ev.data.chunkLength
-          setPhase({ kind: 'downloading', done, total })
-        } else if (ev.event === 'Finished') {
-          setPhase({ kind: 'installing' })
-        }
+      await found.downloadAndInstall((e) => {
+        if (e.event === 'Started') size = e.data.contentLength ?? null
+        if (e.event === 'Progress') done += e.data.chunkLength
+        setDoing({ progress: e.event === 'Finished' ? 1 : size ? Math.min(0.99, done / size) : 0, size, error: null })
       })
-      setPhase({ kind: 'restarting' })
-      flush() // the open plan comes back exactly as it was after the restart
-      // reopen through macOS so the Dock keeps its one Kamer icon; fall back to a plain restart
-      try {
-        const { invoke } = await import('@tauri-apps/api/core')
-        await invoke('relaunch_app')
-      } catch {
-        const { relaunch } = await import('@tauri-apps/plugin-process')
-        await relaunch()
-      }
-    } catch (err) {
-      setPhase({ kind: 'error', message: err instanceof Error ? err.message : String(err) })
+      flush() // the open plan comes back as it was
+      // opened again through macOS, so the Dock keeps its one Kamer icon
+      try { const { invoke } = await import('@tauri-apps/api/core'); await invoke('relaunch_app') } catch { const { relaunch } = await import('@tauri-apps/plugin-process'); await relaunch() }
+    } catch (e) {
+      busy.current = false; setDoing({ ...IDLE, error: `The update didn’t finish: ${e instanceof Error ? e.message : String(e)}. The Kamer you have still works.` })
     }
   }
-
-  const open = phase.kind !== 'idle'
-  // While the prompt is up, Enter = Update and Esc = Not now; keep keys away from the plan behind it.
-  useEffect(() => {
-    if (!open) return
-    const onKey = (e: KeyboardEvent) => {
-      e.stopPropagation()
-      if (e.key === 'Escape' && (phase.kind === 'available' || phase.kind === 'error')) {
-        e.preventDefault()
-        dismiss()
-      } else if (e.key === 'Enter' && phase.kind === 'available') {
-        e.preventDefault()
-        install()
-      } else if (e.key === 'Tab') {
-        return // let focus move between the buttons
-      } else {
-        e.preventDefault()
-      }
-    }
-    window.addEventListener('keydown', onKey, true)
-    return () => window.removeEventListener('keydown', onKey, true)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open, phase.kind])
-
-  if (!open) return null
-  const u = update.current
-  const busy = phase.kind === 'downloading' || phase.kind === 'installing' || phase.kind === 'restarting'
-  const pct = phase.kind === 'downloading' && phase.total ? Math.min(100, Math.round((phase.done / phase.total) * 100)) : null
-  const notes = u?.body?.trim()
-
+  const { progress, error } = doing, button = 'h-8 rounded-full px-3.5 font-medium'
   return (
-    <div className="fixed inset-0 z-[110] flex items-center justify-center bg-black/35 backdrop-blur-[2px]" data-testid="update-prompt">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="update-title"
-        className="relative w-[380px] rounded-[28px] border border-line bg-panel p-5 text-ink glass"
-      >
-        {!busy && (
-          <button
-            className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-md text-muted hover:bg-hover hover:text-ink"
-            onClick={dismiss}
-            title="Not now (Esc)"
-          >
-            <X size={15} />
-          </button>
-        )}
-        <div className="flex items-center gap-3">
-          <img src="./icon.png" alt="" className="h-12 w-12 shrink-0" />
-          <div className="min-w-0">
-            <h2 id="update-title" className="text-[15px] font-semibold leading-tight">
-              {phase.kind === 'error' ? 'The update didn’t finish' : 'A new version of Kamer is ready'}
-            </h2>
-            <p className="mt-1 text-[12.5px] text-soft">
-              {u ? (
-                <>
-                  Kamer {u.version} is available — you have {u.currentVersion}.
-                </>
-              ) : null}
-            </p>
-          </div>
+    <div data-update role="status" className="glass fixed bottom-[72px] left-1/2 z-[60] w-[380px] -translate-x-1/2 rounded-[22px] p-4">
+      <div className="flex items-start gap-3">
+        <span className="grid h-9 w-9 flex-none place-items-center rounded-full bg-tape text-ontape"><Download size={17} strokeWidth={2.2} /></span>
+        <div className="min-w-0 flex-1">
+          <p className="font-semibold">Kamer {found.version} is out</p>
+          <p className="mt-0.5 text-[12px] text-muted">{error ?? (progress === null ? `You have ${found.currentVersion}. Your plans stay as they are, and Kamer opens again once it’s in.` : progress < 1 ? `Downloading… ${Math.round(progress * 100)}%${doing.size ? ` of ${Math.max(1, Math.round(doing.size / 1e6))} MB` : ''}` : 'Putting it in place…')}</p>
+          {progress !== null && <div className="mt-2 h-1 overflow-hidden rounded-full bg-line"><div className="h-full rounded-full bg-tape transition-[width]" style={{ width: `${Math.round(progress * 100)}%` }} /></div>}
+          {progress === null && <div className="mt-3 flex gap-2"><button data-update-now className={`${button} bg-tape text-ontape hover:brightness-105`} onClick={() => void install()}>{error ? 'Try again' : 'Update and restart'}</button><button data-update-later className={`${button} bg-hover`} onClick={later}>Later</button></div>}
         </div>
-
-        {notes && phase.kind === 'available' && (
-          <div className="mt-4 max-h-36 overflow-auto whitespace-pre-wrap rounded-[12px] border border-line bg-hover px-3 py-2 text-[12.5px] leading-relaxed text-soft">
-            {notes}
-          </div>
-        )}
-
-        {busy && (
-          <div className="mt-5" data-testid="update-progress">
-            <div className="mb-1.5 flex justify-between text-[12px] text-soft">
-              <span>
-                {phase.kind === 'downloading' ? 'Downloading update…' : phase.kind === 'installing' ? 'Installing…' : 'Restarting Kamer…'}
-              </span>
-              {pct !== null && phase.kind === 'downloading' && <span className="tabular-nums">{pct}%</span>}
-            </div>
-            <div className="h-1.5 overflow-hidden rounded-full bg-line">
-              <div
-                className={`h-full rounded-full bg-tape transition-[width] duration-200 ${pct === null && phase.kind === 'downloading' ? 'w-1/3 animate-pulse' : ''}`}
-                style={pct !== null || phase.kind !== 'downloading' ? { width: `${phase.kind === 'downloading' ? pct : 100}%` } : undefined}
-              />
-            </div>
-            <p className="mt-3 text-[12px] text-muted">Your plan is kept and will reopen as it was.</p>
-          </div>
-        )}
-
-        {phase.kind === 'error' && (
-          <p className="mt-4 rounded-[12px] border border-line bg-hover px-3 py-2 text-[12.5px] text-soft">
-            {phase.message || 'Something went wrong while downloading.'} Your current version still works.
-          </p>
-        )}
-
-        {!busy && (
-          <div className="mt-5 flex justify-end gap-2">
-            <button
-              className="h-9 rounded-full border border-line bg-panel px-4 text-[13px] font-medium text-ink hover:bg-hover"
-              onClick={dismiss}
-              data-testid="update-cancel"
-            >
-              {phase.kind === 'error' ? 'Close' : 'Not now'}
-            </button>
-            <button
-              autoFocus
-              className="flex h-9 items-center gap-1.5 rounded-full bg-tape px-4 text-[13px] font-medium text-ontape hover:bg-tape"
-              onClick={install}
-              data-testid="update-confirm"
-            >
-              <Download size={14} />
-              {phase.kind === 'error' ? 'Try again' : 'Update'}
-            </button>
-          </div>
-        )}
+        {progress === null && <button className="icon !h-7 !w-7 flex-none" aria-label="Not now" title="Not now" onClick={later}><X size={14} /></button>}
       </div>
     </div>
   )

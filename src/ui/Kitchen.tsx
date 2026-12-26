@@ -1,12 +1,13 @@
+import { isTable, mostSeats, OUT, SEAT, seatFor, seatsOf, tableSet, tuckMost, tuckOf } from '../model/seats'
 import { rotate } from '../model/geometry'
 import { useMemo } from 'react'
-import { ArrowLeftRight, Check } from 'lucide-react'
+import { Armchair, ArrowLeftRight, Check, Minus, Plus } from 'lucide-react'
 import { fitKitchen, isUnit, sidesOf, UNITS, unitOf } from '../model/kitchen'
 import type { Unit, Wishes } from '../model/kitchen'
 import { others, SWATCHES } from '../model/catalog'
 import type { Item, Preset } from '../model/types'
 import { fmt } from '../model/units'
-import { layoutOf, patchItems, putKitchen, swapSelected, useStore } from '../store'
+import { joinSteps, layoutOf, patchItems, putKitchen, setChairs, swapSelected, useStore } from '../store'
 import { Front, Shape } from '../canvas/Drawing'
 import { Size, Switch } from './bits'
 
@@ -47,12 +48,27 @@ export function SwapUnit({ i }: { i: Item }) {
 }
 const LIKE = [['sink', 'single', 'twin'], ['stove', 'wide'], ['fridge', 'double'], ['cupboard', 'drawers', 'tall'], ['dish', 'wash']]
 const UPRIGHT = new Set(['tv', 'cabinet', 'wallcab', 'shelf', 'drawers', 'washer', 'fridge', 'fridge2', 'stove', 'lamp', 'tlamp', 'piano', 'fence', 'gate', 'braai', 'drum', 'fireplace', 'pizza'])
+/** How many chairs stand round a table. */
+export function ChairCount({ i }: { i: Item }) {
+  const u = useStore((s) => s.prefs.unit), items = layoutOf(useStore((s) => s.plan)).items; if (!isTable(i) || i.locked) return null
+  const chairs = i.group ? items.filter((q) => q.group === i.group && SEAT.has(q.kind)) : [], n = chairs.length, most = mostSeats(i, chairs[0] ?? seatFor(i))
+  if (!n && items.some((q) => SEAT.has(q.kind) && Math.hypot(q.x - i.x, q.y - i.y) < Math.max(i.w, i.d) / 2 + 60)) return null // it has chairs of its own already
+  if (!n) { const m = seatsOf(i) || Math.min(4, most); return <button className="btn w-full" onClick={() => setChairs(i.id, m)}><Armchair size={16} />Add {m} chairs</button> }
+  const far = Math.round(tuckOf(i, chairs[0], n))
+  return <div><span className="lab">Chairs</span><div className="field flex items-center justify-between !px-1"><button className="icon !h-7 !w-7" aria-label="Fewer chairs" disabled={n <= 1} onClick={() => setChairs(i.id, n - 1)}><Minus size={14} /></button><span>{n}</span><button className="icon !h-7 !w-7" aria-label="More chairs" title={n >= most ? 'No space for more round this table' : undefined} disabled={n >= most} onClick={() => setChairs(i.id, n + 1)}><Plus size={14} /></button></div>
+    <label className="mt-3 block"><span className="lab">{far > 0 ? `Pushed in ${fmt(far, u)}` : far < 0 ? `Pulled out ${fmt(-far, u)}` : 'Up against the table'}</span><input type="range" aria-label="How far the chairs are pushed in" className="w-full accent-tape" min={OUT} max={tuckMost(i, chairs[0], n)} step={1} value={far} onPointerDown={() => joinSteps(true)} onPointerUp={() => joinSteps(false)} onChange={(e) => setChairs(i.id, n, { tuck: Number(e.target.value) })} /><span className="flex justify-between text-[11px] text-muted"><span>Pulled out</span><span>Tucked in</span></span></label></div>
+}
 /** The same thing in its other sizes and types. It keeps its place, with its back where it was. */
 export function Variants({ i }: { i: Item }) {
   if (isUnit(i) || i.locked) return null
   const { list, now } = others(i); if (list.length < 2) return null
   const up = list.every((p) => UPRIGHT.has(p.kind)), W = Math.max(...list.map((p) => p.w)), H = Math.max(...list.map((p) => (up ? p.h : p.d))), exact = (p: Preset) => p === now && Math.abs(p.w - i.w) < 0.5 && Math.abs(p.d - i.d) < 0.5
-  const swap = (p: Preset) => patchItems([i.id], () => { const by = rotate({ x: 0, y: (p.d - i.d) / 2 }, i.rot); return { kind: p.kind, name: p.name, w: p.w, d: p.d, h: p.h, x: i.x + by.x, y: i.y + by.y, color: !now || i.color === now.color ? p.color : i.color } })
+  const swap = (p: Preset) => {
+    const group = i.group ? layoutOf(useStore.getState().plan).items.filter((q) => q.group === i.group) : [], set = tableSet(group), n = set?.chairs.length ? seatsOf(p) || mostSeats({ ...i, ...p }, set.chairs[0]) : 0
+    // a table with chairs stays where its middle is, and gets as many as go with the new one
+    if (n) return setChairs(i.id, n, { kind: p.kind, name: p.name, w: p.w, d: p.d, h: p.h, color: !now || i.color === now.color ? p.color : i.color })
+    patchItems([i.id], () => { const by = rotate({ x: 0, y: (p.d - i.d) / 2 }, i.rot); return { kind: p.kind, name: p.name, w: p.w, d: p.d, h: p.h, x: i.x + by.x, y: i.y + by.y, color: !now || i.color === now.color ? p.color : i.color } })
+  }
   return <div><h3 className="mb-2 font-medium">Size and type</h3><div className="grid grid-cols-3 gap-1.5">{list.map((p) => <button key={p.id} aria-pressed={exact(p)} className="rounded-[12px] p-1 text-center text-[11px] leading-tight hover:bg-hover" style={exact(p) ? { boxShadow: 'inset 0 0 0 2px var(--tape)' } : undefined} onClick={() => { if (!exact(p)) swap(p) }}>
     <span className="mb-1 grid h-[52px] place-items-center rounded-[9px] p-1" style={{ background: 'var(--thumb)' }}>{up ? <span style={{ width: `${(p.w / Math.max(W, H * 1.4)) * 100}%`, height: `${(p.h / Math.max(H, W / 1.4)) * 100}%` }}><Front i={p} /></span> : <svg viewBox={`${-W / 2 - 4} ${-H / 2 - 4} ${W + 8} ${H + 8}`} className="h-full w-full" aria-hidden><Shape i={{ ...p, ...p.opt }} /></svg>}</span>{p.name}
   </button>)}</div></div>

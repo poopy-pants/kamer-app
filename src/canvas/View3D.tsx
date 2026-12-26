@@ -9,7 +9,7 @@ import { findIssues, footprint, leaves } from '../model/fit'
 import { canHang, drapes, FABRICS, isCloth, ribbon, track } from '../model/curtains'
 import { isStairs, stairWallsAt } from '../model/stairs'
 import { partsOf } from '../model/parts'
-import { lastAt, layoutOf, useItems, useStore } from '../store'
+import { gridOf, lastAt, layoutOf, panesOf, useItems, useStore } from '../store'
 import { LOOKS_2D } from './look'
 import { finishOf, materialOf, pieceOf } from '../model/floors'
 import type { Finish } from '../model/floors'
@@ -194,10 +194,10 @@ function stand(s: { eye: Eye; foot: number }, geo: Geo, items: Item[], y: number
 }
 interface Eye { x: number; z: number; yaw: number; pitch: number }
 export function View3D() {
-  const { plan: whole, geo: full, prefs } = useStore(), items = useItems(), mode = prefs.mode
+  const { plan: whole, geo: full, prefs } = useStore(), items = useItems(), mode = prefs.mode, beside = useStore((q) => q.beside), shown = beside && whole.layouts.length > 1 ? panesOf(whole, beside).map((l) => l.id) : [whole.active]
   const plan = useMemo(() => seenPlan(mode, whole), [mode, whole]), geo = useMemo(() => (mode === 'build' ? solve(plan) : full), [mode, plan, full])
   const holder = useRef<HTMLDivElement>(null), [walk, setWalk] = useState(false), walking = useStore((q) => q.walking), apart = useStore((q) => q.apart), [failed, setFailed] = useState(false)
-  const st = useRef<{ r: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.PerspectiveCamera; orbit: OrbitControls; sun: THREE.DirectionalLight; walls: WallView[]; root: THREE.Object3D | null; eye: Eye; walk: boolean; y: number; foot: number; ground: Ground[]; lawn: THREE.Mesh; at: string; follow: boolean; draw: () => void } | null>(null)
+  const st = useRef<{ r: THREE.WebGLRenderer; scene: THREE.Scene; cam: THREE.PerspectiveCamera; orbit: OrbitControls; sun: THREE.DirectionalLight; panes: { root: THREE.Object3D; walls: WallView[] }[]; eye: Eye; walk: boolean; y: number; foot: number; ground: Ground[]; lawn: THREE.Mesh; at: string; follow: boolean; draw: () => void } | null>(null)
 
   useEffect(() => {
     const el = holder.current!
@@ -215,22 +215,30 @@ export function View3D() {
       queued = 0
       const s = st.current; if (!s) return
       if (s.walk) { cam.position.set(s.eye.x, s.foot * M + 1.6, s.eye.z); cam.rotation.set(s.eye.pitch, s.eye.yaw, 0, 'YXZ') }
-      for (const w of s.walls) {
-        const facing = new THREE.Vector3().subVectors(cam.position, w.mid).dot(w.out) > 0
-        const open = !s.walk && !w.solid && (w.between || facing)
-        w.full.visible = !open; w.low.visible = open
-      }
-      r.render(scene, cam)
+      // one picture for each layout, all from the same place
+      const n = s.panes.length, { cols, rows } = gridOf(n), all = r.getSize(new THREE.Vector2()), w0 = all.x / cols, h0 = all.y / rows
+      r.setScissorTest(n > 1)
+      s.panes.forEach((p, i) => {
+        s.panes.forEach((q) => { q.root.visible = q === p })
+        for (const w of p.walls) {
+          const facing = new THREE.Vector3().subVectors(cam.position, w.mid).dot(w.out) > 0
+          const open = !s.walk && !w.solid && (w.between || facing)
+          w.full.visible = !open; w.low.visible = open
+        }
+        const x = (i % cols) * w0, y = all.y - (Math.floor(i / cols) + 1) * h0
+        r.setViewport(x, y, w0, h0); r.setScissor(x, y, w0, h0); r.render(scene, cam)
+      })
     }
     const draw = () => { if (!queued) queued = requestAnimationFrame(paint) }
-    st.current = { r, scene, cam, orbit, sun, walls: [], root: null, eye: { x: 0, z: 0, yaw: 0, pitch: -0.08 }, walk: false, y: 0, foot: 0, ground: [], lawn, at: '', follow: false, draw }
+    st.current = { r, scene, cam, orbit, sun, panes: [], eye: { x: 0, z: 0, yaw: 0, pitch: -0.08 }, walk: false, y: 0, foot: 0, ground: [], lawn, at: '', follow: false, draw }
     orbit.addEventListener('change', draw)
-    const size = () => { const b = el.getBoundingClientRect(); if (!b.width) return; r.setSize(b.width, b.height); cam.aspect = b.width / b.height; cam.updateProjectionMatrix(); draw() }
+    const size = () => { const b = el.getBoundingClientRect(); if (!b.width) return; const { cols, rows } = gridOf(st.current?.panes.length ?? 1); r.setSize(b.width, b.height); cam.aspect = b.width / cols / (b.height / rows); cam.updateProjectionMatrix(); draw() }
+    window.addEventListener('kamer:panes', size)
     const ro = new ResizeObserver(size); ro.observe(el); size()
     // stand back far enough to see everything
     const fit = () => {
-      const now = useStore.getState(), b = bounds(now.geo, [...layoutOf(now.plan).items, ...corners(now.plan.yard ?? [])]) ?? { x: 0, y: 0, w: 400, h: 400 }, y = st.current?.y ?? 0
-      const c = new THREE.Vector3((b.x + b.w / 2) * M, y * 0.6 + 0.4, (b.y + b.h / 2) * M), far = Math.max(b.w, b.h * 1.25, 300) * M + y * 0.9
+      const now = useStore.getState(), b = bounds(now.geo, [...(now.beside ? panesOf(now.plan, now.beside).flatMap((l) => l.items) : layoutOf(now.plan).items), ...corners(now.plan.yard ?? [])]) ?? { x: 0, y: 0, w: 400, h: 400 }, y = st.current?.y ?? 0
+      const c = new THREE.Vector3((b.x + b.w / 2) * M, y * 0.6 + 0.4, (b.y + b.h / 2) * M), far = (Math.max(b.w, b.h * 1.25, 300) * M + y * 0.9) * Math.max(1, 1.25 / cam.aspect)
       cam.position.set(c.x + far * 0.35, c.y + far * 1.05, c.z + far * 1.05); orbit.target.copy(c); orbit.update(); draw()
     }
     fit()
@@ -261,33 +269,32 @@ export function View3D() {
     window.addEventListener('keydown', kd, true); window.addEventListener('keyup', ku); window.addEventListener('blur', blur)
     r.domElement.addEventListener('pointerdown', pd); r.domElement.addEventListener('pointermove', pm); r.domElement.addEventListener('pointerup', pu)
     return () => {
-      cancelAnimationFrame(queued); cancelAnimationFrame(going); ro.disconnect(); orbit.dispose()
+      cancelAnimationFrame(queued); cancelAnimationFrame(going); ro.disconnect(); orbit.dispose(); window.removeEventListener('kamer:panes', size)
       window.removeEventListener('kamer:fit', fit); window.removeEventListener('kamer:zoom', zoom); window.removeEventListener('keydown', kd, true); window.removeEventListener('keyup', ku); window.removeEventListener('blur', blur)
-      if (st.current?.root) dispose(st.current.root)
+      st.current?.panes.forEach((p) => dispose(p.root))
       mats.forEach((m) => m.dispose()); mats.clear(); r.dispose(); r.domElement.remove(); st.current = null
     }
   }, [])
 
   useEffect(() => {
     const s = st.current; if (!s) return
-    if (s.root) { s.scene.remove(s.root); dispose(s.root) }
-    const me = here(plan), root = new THREE.Group(), all = storeys(plan).filter((f) => walk || f.level <= me.level); s.walls = []; s.root = root
-    const drop = dropOf(plan), raised = (plan.yard ?? []).filter((q) => q.raised).map((q) => ({ poly: outline(q), top: topOf(q, drop) }))
-    all.forEach((f, n) => {
-      const full = storeys(whole).find((q) => q.id === f.id), now = f.id === me.id, pale = full && (now || walk) ? ghosts(mode, prefs.ghosts, itemsOf(full)) : []
+    const many = s.panes.length; for (const p of s.panes) { s.scene.remove(p.root); dispose(p.root) }
+    const me = here(plan), all = storeys(plan).filter((f) => walk || f.level <= me.level);     const drop = dropOf(plan), raised = (plan.yard ?? []).filter((q) => q.raised).map((q) => ({ poly: outline(q), top: topOf(q, drop) }))
+    s.panes = shown.map((id) => { const root = new THREE.Group(), walls: WallView[] = []; all.forEach((f0, n) => {
+      const now = f0.id === me.id, as = <T extends Storey>(q: T): T => (now ? { ...q, active: id } : q), f = as(f0), was0 = storeys(whole).find((q) => q.id === f.id), full = was0 && as(was0), pale = full && (now || walk) ? ghosts(mode, prefs.ghosts, itemsOf(full)) : []
       const l = [...itemsOf(f), ...pale], hit = new Set(pale.length ? issuesIn(mode, findIssues(l, now ? geo : solve(f), stairwells(all[n - 1])), l).flatMap((q) => [q.id, q.other ?? '']) : [])
       const y = (elevation(plan, f.level) + (apart && !walk ? n * 260 : 0)) * M
-      const made = build(f, now ? geo : solve(f), now ? items : itemsOf(f), prefs.theme === 'dark', !now && !apart, stairHoles(all[n - 1]), y, plan.outer, walk, n < all.length - 1, pale, hit, f.level ? 0 : drop, raised, !f.level)
+      const made = build(f, now ? geo : solve(f), itemsOf(f), prefs.theme === 'dark', !now && !apart, stairHoles(all[n - 1]), y, plan.outer, walk, n < all.length - 1, pale, hit, f.level ? 0 : drop, raised, !f.level)
       if (f.trace?.in3d) {
         const t = f.trace, m = new THREE.MeshBasicMaterial({ transparent: true, opacity: Math.max(0.35, t.op), depthWrite: false }), sheet = new THREE.Mesh(new THREE.PlaneGeometry(t.w * M, t.h * M).rotateX(-Math.PI / 2), m)
         sheet.position.set(t.x * M, 0.004, t.y * M); sheet.rotation.y = (-t.rot * Math.PI) / 180; sheet.visible = false; made.root.add(sheet)
         void getImage(t.img).then((u) => u && new THREE.TextureLoader().load(u, (x) => { x.colorSpace = THREE.SRGBColorSpace; m.map = x; m.needsUpdate = true; sheet.visible = true; st.current?.draw() }))
       }
-      root.add(made.root); s.walls.push(...made.walls)
+      root.add(made.root); walls.push(...made.walls)
       if (now) { const was = s.y; s.y = y; if (was !== y && !s.walk) window.dispatchEvent(new Event('kamer:fit')) }
     })
-    root.add(garden(plan.yard ?? [], drop))
-    s.scene.add(root)
+    root.add(garden(plan.yard ?? [], drop)); s.scene.add(root); return { root, walls } })
+    if (many !== s.panes.length) { window.dispatchEvent(new Event('kamer:panes')); if (!walk) window.dispatchEvent(new Event('kamer:fit')) }
     s.scene.background = new THREE.Color(walk ? '#cfe0ea' : LOOKS_2D[prefs.theme].bg); s.lawn.visible = walk; s.lawn.position.y = -0.06 - drop * M
     s.ground = walk ? groundOf(plan) : []
     if (walk && (s.at !== me.id || useStore.getState().walkAt)) stand(s, geo, items, elevation(plan, me.level))
@@ -296,7 +303,7 @@ export function View3D() {
     s.sun.position.set(cx - R * 0.7, R * 2.2, cz + R * 0.5); s.sun.target.position.set(cx, 0, cz)
     Object.assign(s.sun.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 0.1, far: R * 5 }); s.sun.shadow.camera.updateProjectionMatrix()
     s.draw()
-  }, [plan, geo, items, prefs.theme, prefs.ghosts, apart, walk])
+  }, [plan, geo, items, prefs.theme, prefs.ghosts, apart, walk, shown.join()])
 
   const go = (on: boolean) => {
     const s = st.current; if (!s) return
@@ -314,7 +321,8 @@ export function View3D() {
   /** From above, a double-click on a floor puts you down there. */
   const land = (e: React.MouseEvent) => {
     const s = st.current; if (!s || walk) return
-    const b = holder.current!.getBoundingClientRect(), ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2), s.cam)
+    const b0 = holder.current!.getBoundingClientRect(), { cols, rows } = gridOf(s.panes.length), b = { width: b0.width / cols, height: b0.height / rows, left: b0.left, top: b0.top }; b.left += Math.floor((e.clientX - b.left) / b.width) * b.width; b.top += Math.floor((e.clientY - b.top) / b.height) * b.height
+    const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2), s.cam)
     const at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -s.y), new THREE.Vector3()), p = at && { x: at.x / M, y: at.z / M }
     if (p && geo.rooms.some((r) => inside(p, r.poly))) { useStore.setState({ walkAt: p }); go(true) }
   }

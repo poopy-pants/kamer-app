@@ -77,7 +77,7 @@ export const usePhoto = (file: File) => tell(async () => {
 /** A floor drawn for paper: light colours, sizes and all. k is how many screen pixels a cm would be, for the size of the writing. */
 export function drawing(geo: Geo, items: Item[], k: number, unit: Unit, yards: Yard[] = [], zones: Zone[] = [], drop = 0, show: { names: boolean; dims: boolean } = useStore.getState().prefs, beside = true) {
   const look = { ...LOOKS_2D.light, bg: '#ffffff' }
-  return h(Fragment, null, h(Yards, { list: yards, k: 1, drop }), h(Rooms, { geo, k: 1 }), h(Zones, { list: zones, k: 1, look }), items.filter((i) => i.h <= 3).map((i) => h(ItemShape, { key: i.id, i, look })), h(Walls, { geo, look }), drawOrder(items).map((i) => h(ItemShape, { key: i.id, i, look })), show.names ? h(Names, { tags: tagsOf(geo, zones, items, k, beside, show.dims), k, look, unit }) : null, show.dims ? h(Sizes, { geo, k, look, unit }) : null)
+  return h(Fragment, null, h(Yards, { list: yards, k: 1, drop }), h(Rooms, { geo, k: 1 }), h(Zones, { list: zones, k: 1, look }), items.filter((i) => i.h <= 3).map((i) => h(ItemShape, { key: i.id, i, look })), h(Walls, { geo, look }), drawOrder(items).map((i) => h(ItemShape, { key: i.id, i, look })), show.names ? h(Names, { tags: tagsOf(geo, zones, items, k, beside, show.dims, yards), k, look, unit }) : null, show.dims ? h(Sizes, { geo, k, look, unit }) : null)
 }
 /** The plan as a drawing on white, sizes and all. */
 export function planSvg(): { svg: string; w: number; h: number } | null {

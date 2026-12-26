@@ -8,7 +8,8 @@ import type { RoomGeo } from '../model/geometry'
 import { aimWall, bendWall, closeGap, setRoom, settle, stretchWall, wallLen } from '../model/edit'
 import { ghosts, issuesIn, isStructure, mayItem } from '../model/modes'
 import type { Issue } from '../model/fit'
-import { KitchenPanel, SwapUnit, Variants } from './Kitchen'
+import { KitchenPanel, ChairCount, SwapUnit, Variants } from './Kitchen'
+import { tableSet } from '../model/seats'
 import { YardPanel, ZonePanel } from './Yard'
 import { backToWall, findIssues, findTight, gaps } from '../model/fit'
 import { SWATCHES } from '../model/catalog'
@@ -126,15 +127,15 @@ export function Inspector() {
       <Tool label={locked ? 'Unlock' : 'Lock in place'} on={locked} onClick={() => patchItems(ids, () => ({ locked: !locked }))}>{locked ? <Lock size={17} /> : <LockOpen size={17} />}</Tool>
       <Tool label="Delete" onClick={() => locked ? say('It’s locked. Unlock it first.') : removeSelected()}><Trash2 size={17} /></Tool>
     </div>
-    const oneGroup = !!i.group && picked.every((p) => p.group === i.group)
-    if (picked.length > 1) return <Panel title={oneGroup ? `Group of ${picked.length}` : `${picked.length} items`} sub={oneGroup ? 'Double-click one to change it on its own.' : 'They move and turn together while they’re chosen.'}>{actions}<button className="btn w-full" onClick={oneGroup ? ungroupSelected : groupSelected}>{oneGroup ? <Ungroup size={16} /> : <Group size={16} />}{oneGroup ? 'Ungroup' : 'Keep together as a group'}</button><Colours value="" onSet={(c) => patchItems(ids, () => ({ color: c }))} /><Warn ids={ids} /></Panel>
+    const oneGroup = !!i.group && picked.every((p) => p.group === i.group), set = oneGroup ? tableSet(picked) : null
+    if (picked.length > 1) return <Panel title={set?.chairs.length ? set.table.name.replace(/, \d+ seats$/, '') : oneGroup ? `Group of ${picked.length}` : `${picked.length} items`} sub={oneGroup ? set?.chairs.length ? `With ${set.chairs.length} ${set.chairs.length === 1 ? 'chair' : 'chairs'}. Double-click one to change it on its own.` : 'Double-click one to change it on its own.' : 'They move and turn together while they’re chosen.'}>{actions}{set?.chairs.length ? <><ChairCount i={set.table} /><Variants i={set.table} /></> : null}<button className="btn w-full" onClick={oneGroup ? ungroupSelected : groupSelected}>{oneGroup ? <Ungroup size={16} /> : <Group size={16} />}{oneGroup ? 'Ungroup' : 'Keep together as a group'}</button><Colours value="" onSet={(c) => patchItems(ids, () => ({ color: c }))} /><Warn ids={ids} /></Panel>
     const one = (p: object) => patchItems([i.id], () => p), g = i.h > 3 ? gaps(i, geo, items) : []
     return (
       <Panel title={i.name} sub={`${fmt(i.w, u, false)} × ${fmt(i.d, u, false)} × ${fmt(i.h, u)}`}>
         {actions}<Warn ids={ids} /><Tight id={i.id} />
         <Row><Size label="Width" value={i.w} min={1} onSet={(w) => one({ w })} /><Size label="Depth" value={i.d} min={1} onSet={(d) => one({ d })} /><Size label="Height" value={i.h} min={0.5} max={600} onSet={(h) => one({ h })} /></Row>
         <Row><Angle label="Turned" value={i.rot} onSet={(rot) => one({ rot: norm360(rot) })} /><Size label="Off the floor" value={i.z} max={500} onSet={(z) => one({ z })} /></Row>
-        <SwapUnit i={i} /><Variants i={i} />
+        <SwapUnit i={i} /><Variants i={i} /><ChairCount i={i} />
         {isStairs(i.kind) && <StairOptions i={i} set={one} floorH={plan.wallH + SLAB} />}
         {ELL.has(i.kind) && <button className="btn w-full" onClick={() => one({ flip: !i.flip })}><FlipHorizontal2 size={16} />Corner on the other side</button>}
         {g.length > 0 && !i.locked && <div><h3 className="mb-2 font-medium">Space around it</h3><div className="grid grid-cols-2 gap-2">{(['left', 'right', 'back', 'front'] as const).map((s) => { const q = g.find((x) => x.side === s); return q ? <Size key={s} label={{ left: 'Left', right: 'Right', back: 'Behind', front: 'In front' }[s]} value={q.d} onSet={(d) => { const at = add(i, q.dir, q.d - d); one({ x: at.x, y: at.y }) }} /> : <div key={s}><span className="lab">{{ left: 'Left', right: 'Right', back: 'Behind', front: 'In front' }[s]}</span><p className="py-2 text-muted">Open</p></div> })}</div></div>}

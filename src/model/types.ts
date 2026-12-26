@@ -30,6 +30,8 @@ export interface Item extends Pt {
   flip?: boolean; locked?: boolean
   /** other items this one has been told to go under, or on top of */
   under?: string[]; over?: string[]
+  /** a table: how far its chairs are pushed in under it, in cm */
+  tuck?: number
   /** items with the same group are chosen and moved together */
   group?: string
   /** stairs only */

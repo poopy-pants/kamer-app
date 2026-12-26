@@ -5,13 +5,15 @@ import { Floors } from './ui/Floors'
 import { Calc } from './ui/Calc'
 import { GroundBar } from './ui/Yard'
 import { Layouts } from './ui/Layouts'
+import { Beside } from './ui/Beside'
 import { drawGround, Zoom, pickPhoto, Rail, showStairs, toggleLibrary, TopBar } from './ui/Bars'
 import { Dialogs } from './ui/Dialogs'
 import { DOCK, SidePanel } from './ui/Inspector'
 import { Library } from './ui/Library'
+import { Tour } from './ui/Tour'
 import { UpdatePrompt } from './ui/UpdatePrompt'
 import { backToWall } from './model/fit'
-import { copySelected, cutSelected, duplicate, groupSelected, layoutOf, paste, patchItems, removeSelected, selectAll, setMode, startKitchen, turnSelected, ungroupSelected, useStore } from './store'
+import { copySelected, cutSelected, duplicate, groupSelected, layoutOf, paste, patchItems, removeSelected, flipLayout, selectAll, setMode, showLayout, startKitchen, toggleBeside, turnSelected, ungroupSelected, useStore } from './store'
 import { exportPng, exportSvg, isDesktop, openPath, openPlanFile, savePlanFile } from './services/files'
 const View3D = lazy(() => import('./canvas/View3D').then((m) => ({ default: m.View3D })))
 
@@ -46,6 +48,13 @@ function keys(e: KeyboardEvent) {
   }
   if (cmd && k === 'o') { e.preventDefault(); return void openPlanFile() }
   if (el.closest?.('input, textarea, select, [role=dialog]') || s.dialog) return
+  // layouts: Alt and a number, or Cmd and Shift and a number (a Mac keeps some of those for its screenshots)
+  const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1]
+  if (digit && ((e.altKey && !cmd) || (cmd && e.shiftKey))) { e.preventDefault(); return s.prefs.mode === 'build' ? s.say('Layouts are furniture. Switch to Everything or Furniture.') : showLayout(Number(digit) - 1, true) }
+  if (!cmd && !e.altKey && k === 'x' && s.prefs.mode !== 'build') { e.preventDefault(); return flipLayout() }
+  if (!cmd && !e.altKey && k === 'y') { e.preventDefault(); return toggleBeside() }
+  // while comparing there's nothing to change, only to look at
+  if (s.beside && !(cmd ? 'pn,123=-0' : '3?/0c').includes(k)) { if (k === 'escape') s.set({ beside: null }); return }
   if (cmd) {
     const run = { x: cutSelected, d: duplicate, c: copySelected, v: () => paste(), a: selectAll, g: () => (e.shiftKey ? ungroupSelected() : groupSelected()), p: () => s.set({ dialog: 'print' }), n: () => s.set({ dialog: 'new' }), ',': () => s.set({ dialog: 'settings' }), '1': () => setMode('all'), '2': () => setMode('build'), '3': () => setMode('furnish'), '0': () => window.dispatchEvent(new Event('kamer:fit')), '=': () => window.dispatchEvent(new CustomEvent('kamer:zoom', { detail: 1.25 })), '-': () => window.dispatchEvent(new CustomEvent('kamer:zoom', { detail: 0.8 })) }[k]
     if (run) { e.preventDefault(); run() }
@@ -73,7 +82,7 @@ function keys(e: KeyboardEvent) {
 }
 
 export function App() {
-  const { view, prefs, toast, tool } = useStore()
+  const { view, prefs, toast, tool } = useStore(), beside = useStore((s) => !!s.beside && s.plan.layouts.length > 1)
   useEffect(() => { document.documentElement.dataset.theme = prefs.theme }, [prefs.theme])
   useEffect(() => { window.addEventListener('keydown', undoKeys, true); window.addEventListener('keydown', keys); return () => { window.removeEventListener('keydown', undoKeys, true); window.removeEventListener('keydown', keys) } }, [])
   // the Mac menu bar, and plans opened from Finder or Explorer
@@ -92,19 +101,19 @@ export function App() {
   }, [])
   return (
     <main className="absolute inset-0 overflow-hidden">
-      {view === '2d' ? <>
+      {view === '2d' && beside ? <><Beside /><div className="absolute bottom-4 right-4 flex flex-col items-end gap-2"><Calc /><Zoom /></div></> : view === '2d' ? <>
         <div className="absolute inset-y-0 left-0" style={{ right: prefs.panel === 'show' ? DOCK : 0 }}>
           <PlanCanvas /><Library /><Rail />
-          <div className={`pointer-events-none absolute bottom-4 right-4 flex justify-center [&>*]:pointer-events-auto ${prefs.library && tool === 'select' ? 'left-[364px]' : 'left-[76px]'}`}>{tool === 'yard' ? <GroundBar /> : <div className="glass mr-[210px] flex h-10 items-center gap-1 rounded-full p-1"><Floors />{prefs.mode !== 'build' && <span className="mx-0.5 h-5 w-px bg-line" />}<Layouts /></div>}</div>
+          <div className={`pointer-events-none absolute bottom-4 right-4 flex justify-center [&>*]:pointer-events-auto ${prefs.library && tool === 'select' ? 'left-[364px]' : 'left-[76px]'}`}>{tool === 'yard' ? <GroundBar /> : <div data-guide="floors" className="glass mr-[210px] flex h-10 items-center gap-1 rounded-full p-1"><Floors />{prefs.mode !== 'build' && <span className="mx-0.5 h-5 w-px bg-line" />}<Layouts /></div>}</div>
           {tool !== 'yard' && <div className="absolute bottom-4 right-4 flex flex-col items-end gap-2"><Calc /><Zoom labels /></div>}
         </div>
         <SidePanel />
-      </> : <Suspense fallback={<p className="absolute inset-0 grid place-items-center text-muted">Building the room…</p>}><View3D /><div className="absolute bottom-4 right-4 flex flex-col items-end gap-2"><Calc /><Zoom /></div></Suspense>}
+      </> : <Suspense fallback={<p className="absolute inset-0 grid place-items-center text-muted">Building the room…</p>}><View3D />{beside && <Beside />}<div className="absolute bottom-4 right-4 flex flex-col items-end gap-2"><Calc /><Zoom /></div></Suspense>}
       {isDesktop && navigator.userAgent.includes('Mac') && <div data-tauri-drag-region className="absolute inset-x-0 top-0 z-10 h-[68px]" />}
       <TopBar />
       <Dialogs />
       {toast && <p role="status" style={{ left: view === '2d' && prefs.panel === 'show' ? `calc(50% - ${DOCK / 2}px)` : '50%' }} className={`pointer-events-none absolute ${tool === 'select' ? 'top-[76px]' : 'top-[118px]'} z-50 -translate-x-1/2 rounded-full bg-ink px-4 py-2 font-medium text-panel`}>{toast}</p>}
-      <UpdatePrompt />
+      <UpdatePrompt /><Tour />
     </main>
   )
 }

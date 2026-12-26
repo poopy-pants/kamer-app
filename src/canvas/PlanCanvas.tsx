@@ -4,6 +4,7 @@ import { uid } from '../model/types'
 import { add, angleOf, bounds, clamp, cross, dist, dot, fromAngle, gapOf, inside, norm360, perp, rotate, solve, sub, toSegment, touching, unit, meet, isBent } from '../model/geometry'
 import type { WallGeo } from '../model/geometry'
 import type { Geo } from '../model/geometry'
+import { fitRoom, type Fitted } from '../model/beside'
 import { setRoom, addLoop, addWall, bendWall, gapAt, holding, slot, moveRoom, nodeAt, roomIsFree, slideWall } from '../model/edit'
 import { rect } from '../model/plans'
 import { drawOrder, findIssues, footprint, gaps, leaves, magnet, nearestFace, overlap, perchHeight } from '../model/fit'
@@ -18,7 +19,7 @@ import type { Side } from '../model/kitchen'
 import { fitKitchen, sideAt, sidesOf, WISHES } from '../model/kitchen'
 import { ROOM_NAMES } from '../model/rooms'
 import { read, write } from '../model/plans'
-import { addItem, copies, landing, lastAt, layoutOf, patchItems, useItems, useStore, withGroup } from '../store'
+import { addItem, copies, landingSet, lastAt, layoutOf, patchItems, useItems, useStore, withGroup } from '../store'
 import { ItemShape, Names, path, Rooms, Shape, Sizes, tagSize, tagsOf, Tape, Walls, Yards, Zones } from './Drawing'
 import type { Tag } from './Drawing'
 import { LOOKS_2D } from './look'
@@ -38,7 +39,7 @@ type Drag =
   | { t: 'newwall'; sx: number; sy: number; moved: boolean }
   | { t: 'side'; id: string; n: number; pts: Pt[]; from: Pt; moved: boolean }
   | { t: 'box'; from: Pt; to: Pt; add: string[]; had: boolean; floor: boolean }
-  | { t: 'newroom'; from: Pt; to: Pt }
+  | { t: 'newroom'; raw: Pt; fit?: Fitted; from: Pt; to: Pt }
   | { t: 'newyard'; from: Pt; to: Pt } | { t: 'yard'; id: string; from: Pt; pts: Pt[]; moved: boolean } | { t: 'ynode'; id: string; n: number; pts: Pt[]; moved: boolean }
   | { t: 'cook'; room: string; n: number; from: number; to: number; live: boolean } | { t: 'kend'; end: 0 | 1 }
   | { t: 'tape' } | { t: 'known' }
@@ -270,11 +271,10 @@ export function PlanCanvas() {
     }
   }
 
-  /** A room's corner: level with the walls that are there already, so rooms fit together. */
-  const roomSnap = (p: Pt): Pt => {
-    const at = { x: snap(p.x), y: snap(p.y) }; if (free) return at
-    for (const ax of ['x', 'y'] as const) { let d = tol; const ay = ax === 'x' ? 'y' : 'x'; for (const w of [...geo.walls, ...(under?.geo.walls ?? [])]) if (!w.curved && Math.abs(w.dir[ax]) < 0.01) for (const v of [w.quad[0], w.quad[3]]) { const far = Math.max(0, Math.min(w.a[ay], w.b[ay]) - p[ay], p[ay] - Math.max(w.a[ay], w.b[ay])), s = Math.abs(v[ax] - p[ax]) + (far > 400 ? tol : far * 0.001); if (s < d) { d = s; at[ax] = v[ax] } } }
-    return at
+  /** The room being drawn, fitted to the walls that are there already. */
+  const roomFrom = (raw: Pt, p: Pt, square: boolean): Extract<Drag, { t: 'newroom' }> => {
+    const f = fitRoom(raw, p, free ? [] : [...geo.walls, ...(under?.geo.walls ?? [])], tol, prefs.wallT, (v) => snap(v), square), left = p.x < raw.x, up = p.y < raw.y
+    return { t: 'newroom', raw, fit: f, from: { x: left ? f.x1 : f.x0, y: up ? f.y1 : f.y0 }, to: { x: left ? f.x0 : f.x1, y: up ? f.y0 : f.y1 } }
   }
   /* Doors and windows */
   const hang = (kind: 'door' | 'window', mouse: Pt): { o: Opening; c: Pt } | null => {
@@ -338,7 +338,7 @@ export function PlanCanvas() {
     if (tool === 'kitchen') { const end = hit(e).kend; if (end && kitchen) { drag.current = { t: 'kend', end: Number(end) as 0 | 1 }; return } const s = sideAt(geo, p, 90); if (!s) return say('Start close to a wall, on the inside of the room.'); const at = cookAt(s.side, p); drag.current = { t: 'cook', room: s.room.key, n: s.n, from: at, to: at, live: false }; return bump() }
     if (ground2) { const at = yardSnap(p); setMouse(p); if (ring.length) { if (ring.length > 2 && dist(at, ring[0]) < 0.5) return putYard(ring); if (dist(at, ring[ring.length - 1]) > 1) setRing([...ring, at]); return } drag.current = { t: 'newyard', from: at, to: at }; return bump() }
     if (tool === 'wall') { setMouse(p); if (!chain.length) drag.current = { t: 'newwall', sx: e.clientX, sy: e.clientY, moved: false }; return place(p) }
-    if (tool === 'room') { const at = roomSnap(p); drag.current = { t: 'newroom', from: at, to: at }; return bump() }
+    if (tool === 'room') { drag.current = { t: 'newroom', raw: p, from: p, to: p }; return bump() }
     if (tool === 'scale') { drag.current = { t: 'known' }; setReal(''); return setKnown([p, p]) }
     if (tool === 'tape') { const at = tapeSnap(p); drag.current = { t: 'tape' }; return setTape([at, at]) }
     if (tool === 'door' || tool === 'window') {
@@ -373,6 +373,7 @@ export function PlanCanvas() {
     if (h.wall) { set({ sel: { type: 'wall', ids: [h.wall] } }); if (!prefs.lockWalls) drag.current = { t: 'wall', id: h.wall, from: p, plan, moved: false }; return }
     if (h.name) { set({ sel: { type: 'room', ids: [h.name] } }); if (!prefs.lockWalls && !furnish) drag.current = { t: 'room', key: h.name, from: p, plan, geo, moved: false }; return }
     if (h.ground) { set({ sel: { type: 'yard', ids: [h.ground] }, peek: true }); const y = yards.find((q) => q.id === h.ground)!; drag.current = { t: 'yard', id: y.id, from: p, pts: y.pts, moved: false }; return }
+    if (h.yard && h.tag) { set({ sel: { type: 'yard', ids: [h.yard] } }); const y = yards.find((q) => q.id === h.yard)!; drag.current = { t: 'yard', id: y.id, from: p, pts: y.pts, moved: false }; return }
     if (h.zone && h.tag) { set({ sel: { type: 'zone', ids: [h.zone] } }); const z = zones.find((q) => q.id === h.zone)!; drag.current = { t: 'yard', id: z.id, from: p, pts: z.pts, moved: false }; return }
     const tr = plan.trace
     if (lead?.type === 'trace' && tr && !tr.locked) { const q = rotate(sub(p, tr), -tr.rot); if (Math.abs(q.x) < tr.w / 2 && Math.abs(q.y) < tr.h / 2) { drag.current = { t: 'trace', from: p, x: tr.x, y: tr.y, moved: false }; return } }
@@ -496,7 +497,7 @@ export function PlanCanvas() {
       }
       case 'box': g.to = p; bump(); break
       case 'newwall': if (!g.moved && Math.hypot(e.clientX - g.sx, e.clientY - g.sy) < 10) return; g.moved = true; setMouse(p); break
-      case 'newroom': { const to = roomSnap(p); if (e.shiftKey) { const m = Math.max(Math.abs(to.x - g.from.x), Math.abs(to.y - g.from.y)); to.x = g.from.x + (Math.sign(p.x - g.from.x) || 1) * m; to.y = g.from.y + (Math.sign(p.y - g.from.y) || 1) * m } g.to = to; bump(); break }
+      case 'newroom': drag.current = roomFrom(g.raw, p, e.shiftKey); bump(); break
       case 'cook': { const s = wallSide(g.room, g.n); if (!s) break; g.to = cookAt(s, p); if (Math.abs(g.to - g.from) * k > 8) g.live = true; bump(); break }
       case 'kend': { const s = kitchen && wallSide(kitchen.room, kitchen.n); if (!s) break; const r: [number, number] = [...(kitchen.range ?? [0, s.len])], x = cookAt(s, p); r[g.end] = g.end ? Math.max(x, r[0] + 60) : Math.min(x, r[1] - 60); set({ kitchen: { ...kitchen, range: r } }); break }
       case 'newyard': g.to = yardSnap(p); bump(); break
@@ -543,7 +544,8 @@ export function PlanCanvas() {
     if (g?.t === 'newroom') {
       const w = Math.abs(g.to.x - g.from.x), h = Math.abs(g.to.y - g.from.y)
       if (w >= 50 && h >= 50) {
-        edit((pl) => addLoop(pl, rect(Math.min(g.from.x, g.to.x), Math.min(g.from.y, g.to.y), w, h), prefs.wallT))
+        const t = g.fit?.t
+        edit((pl) => addLoop(pl, rect(Math.min(g.from.x, g.to.x), Math.min(g.from.y, g.to.y), w, h), t ? [t.top, t.right, t.bottom, t.left] : prefs.wallT))
       } else say('Drag from corner to corner to draw a room.')
       bump()
     }
@@ -572,8 +574,8 @@ export function PlanCanvas() {
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end)
     return () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end) }
   }, [carry, geo, set, world])
-  const coming = carry?.live && client?.over ? landing(carry.preset, mouse, carry.turn) : null
-  const wrong = useMemo(() => !!coming && findIssues([...all, coming], geo, under?.wells).some((n) => n.id === coming.id || n.other === coming.id), [coming?.x, coming?.y, coming?.rot, all, geo, under])
+  const coming = carry?.live && client?.over ? landingSet(carry.preset, mouse, carry.turn) : null, lead0 = coming?.[0]
+  const wrong = useMemo(() => { const s = new Set<string>(); if (coming) { const ids = new Set(coming.map((i) => i.id)); for (const n of findIssues([...all, ...coming], geo, under?.wells)) for (const id of [n.id, n.other ?? '']) if (ids.has(id)) s.add(id) } return coming?.map((i) => s.has(i.id)) ?? [] }, [lead0?.x, lead0?.y, lead0?.rot, coming?.length, all, geo, under])
 
   const one = picked.length === 1 ? picked[0] : null
   const busy = drag.current?.t
@@ -582,7 +584,7 @@ export function PlanCanvas() {
   const selOpen = sel?.type === 'opening' ? geo.openings.find((g) => g.o.id === sel.ids[0]) : undefined
   const nodesShown = tool === 'select' && !prefs.lockWalls && selWall ? plan.nodes.filter((n) => n.id === selWall.wall.a || n.id === selWall.wall.b) : []
   // names step aside for furniture, but hold still while something's being dragged
-  const lastTags = useRef<Tag[]>([]), tags = useMemo(() => (busy && lastTags.current.length && busy !== 'pan' ? lastTags.current : tagsOf(geo, zones, [...items, ...faint], k, true, prefs.dims)), [geo, plan.zones, items, faint, k, busy, prefs.dims]); lastTags.current = tags
+  const lastTags = useRef<Tag[]>([]), tags = useMemo(() => (busy && lastTags.current.length && busy !== 'pan' ? lastTags.current : tagsOf(geo, zones, [...items, ...faint], k, true, prefs.dims, yards)), [geo, plan.zones, plan.yard, plan.floor?.id, items, faint, k, busy, prefs.dims]); lastTags.current = tags
   /** Where the quick buttons go: just under what's chosen. */
   const quick = (() => {
     if (busy || menu || carry || naming || (tool !== 'select' && !((tool === 'door' || tool === 'window') && selOpen)) || gap) return null
@@ -609,7 +611,7 @@ export function PlanCanvas() {
     <div className="absolute inset-0" data-canvas>
       <svg ref={svg} className="h-full w-full touch-none" style={{ background: look.bg, cursor: hold ? 'grab' : carry?.held ? 'copy' : tool === 'select' ? 'default' : 'crosshair' }}
         onMouseDown={(e) => e.preventDefault()} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
-        onDoubleClick={(e) => { if (tool === 'wall') setChain([]); if (ground2) closeRing.current(); const c = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-ynode]')?.getAttribute('data-ynode'); if (c && selYard && selYard.pts.length > 3) { setPts(selYard.id, selYard.pts.filter((_, n) => n !== Number(c)), true); return shiftSteps(selYard.id, Number(c), -1) } const m = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-ymid]')?.getAttribute('data-ymid'); if (m && selYard) { const n = Number(m), at = world(e), a = selYard.pts[n], s = toSegment(at, a, selYard.pts[(n + 1) % selYard.pts.length]); useStore.getState().mark(); shiftSteps(selYard.id, n, 1); return setPts(selYard.id, [...selYard.pts.slice(0, n + 1), s.at, ...selYard.pts.slice(n + 1)]) } const id = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-item]')?.getAttribute('data-item'); if (tool !== 'select') return; if (id) return set({ sel: { type: 'item', ids: [id] } }); const under = document.elementFromPoint(e.clientX, e.clientY); if (!under) return; const h = hit({ target: under } as unknown as React.PointerEvent); if (h.name || (h.zone && h.tag)) return setNaming({ key: (h.name ?? h.zone)!, zone: !h.name }); if (h.wall || h.opening || h.size || h.node || h.name || h.ground || h.ymid || h.rs || h.spin) return; if (h.zone) set({ sel: { type: 'zone', ids: [h.zone] }, peek: true }); else if (h.room) set({ sel: { type: 'room', ids: [h.room] }, peek: true }); else if (h.yard && !furnish) set({ sel: { type: 'yard', ids: [h.yard] }, peek: true }) }} onContextMenu={openMenu} role="application" aria-label="Floor plan">
+        onDoubleClick={(e) => { if (tool === 'wall') setChain([]); if (ground2) closeRing.current(); const c = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-ynode]')?.getAttribute('data-ynode'); if (c && selYard && selYard.pts.length > 3) { setPts(selYard.id, selYard.pts.filter((_, n) => n !== Number(c)), true); return shiftSteps(selYard.id, Number(c), -1) } const m = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-ymid]')?.getAttribute('data-ymid'); if (m && selYard) { const n = Number(m), at = world(e), a = selYard.pts[n], s = toSegment(at, a, selYard.pts[(n + 1) % selYard.pts.length]); useStore.getState().mark(); shiftSteps(selYard.id, n, 1); return setPts(selYard.id, [...selYard.pts.slice(0, n + 1), s.at, ...selYard.pts.slice(n + 1)]) } const id = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-item]')?.getAttribute('data-item'); if (tool !== 'select') return; if (id) return set({ sel: { type: 'item', ids: [id] } }); const under = document.elementFromPoint(e.clientX, e.clientY); if (!under) return; const h = hit({ target: under } as unknown as React.PointerEvent); if (h.name || h.tag) return setNaming({ key: (h.name ?? h.zone ?? h.yard)!, zone: !h.name }); if (h.wall || h.opening || h.size || h.node || h.name || h.ground || h.ymid || h.rs || h.spin) return; if (h.zone) set({ sel: { type: 'zone', ids: [h.zone] }, peek: true }); else if (h.room) set({ sel: { type: 'room', ids: [h.room] }, peek: true }); else if (h.yard && !furnish) set({ sel: { type: 'yard', ids: [h.yard] }, peek: true }) }} onContextMenu={openMenu} role="application" aria-label="Floor plan">
         <defs><pattern id="dots" width={gridStep * k} height={gridStep * k} x={cam.x} y={cam.y} patternUnits="userSpaceOnUse"><circle cx={1} cy={1} r={1} fill={look.grid} /></pattern></defs>
         <rect width="100%" height="100%" fill="url(#dots)" />
         <g transform={`translate(${cam.x} ${cam.y}) scale(${k})`}>
@@ -625,8 +627,7 @@ export function PlanCanvas() {
           <Walls geo={drawn} look={look} />
           {faint.length > 0 && <g pointerEvents="none" data-ghosts>{[...faint.filter((i) => i.h <= 3), ...drawOrder(faint)].map((i) => <g key={i.id} opacity={red(i) ? 0.8 : 0.34}><ItemShape i={i} look={look} bad={red(i)} /></g>)}</g>}
           {drawOrder(items).map((i) => <g key={i.id} pointerEvents={may(i) ? undefined : 'none'}><ItemShape i={i} look={look} bad={red(i)} /></g>)}
-          <g pointerEvents={furnish ? 'none' : undefined}>{prefs.names && yards.map((y) => ({ y, o: outline(y) })).filter(({ o }) => Math.sqrt(areaOf(o)) * k > 110).map(({ y, o }) => { const c = heart(o); return geo.rooms.some((r) => inside(c, r.poly)) ? null : <text key={y.id} data-ground={y.id} style={{ cursor: 'pointer' }} transform={`translate(${c.x} ${c.y}) scale(${1 / k})`} textAnchor="middle" y={4} fontSize={12.5} fontWeight={600} fill="#23262c" stroke="#ffffff" strokeOpacity={0.75} strokeWidth={4} paintOrder="stroke">{y.name}</text> })}</g>
-          {prefs.names && <Names tags={tags} k={k} look={look} unit={u} picked={sel?.type === 'room' || sel?.type === 'zone' ? sel.ids[0] : undefined} />}
+          {prefs.names && <Names still={furnish} tags={tags} k={k} look={look} unit={u} picked={sel?.type === 'room' || sel?.type === 'zone' || sel?.type === 'yard' ? sel.ids[0] : undefined} />}
           {prefs.dims && <g pointerEvents={furnish ? 'none' : undefined}><Sizes geo={geo} k={k} look={look} unit={u} /></g>}
 
           <g pointerEvents="none">
@@ -665,7 +666,7 @@ export function PlanCanvas() {
           <g pointerEvents="none">
             {box && (() => { const x = Math.min(box.from.x, box.to.x), y = Math.min(box.from.y, box.to.y), w = Math.abs(box.to.x - box.from.x), h = Math.abs(box.to.y - box.from.y); return box.t === 'box'
               ? <rect x={x} y={y} width={w} height={h} fill={look.tape} fillOpacity={0.12} stroke={look.tape} vectorEffect="non-scaling-stroke" />
-              : <><rect x={x} y={y} width={w} height={h} fill={look.tape} fillOpacity={0.1} stroke={look.wall} strokeWidth={3} vectorEffect="non-scaling-stroke" />{w * k > 30 && <Tape x={x + w / 2} y={y - 15 / k} text={fmt(w, u)} k={k} look={look} />}{h * k > 30 && <Tape x={x - 15 / k} y={y + h / 2} angle={90} text={fmt(h, u)} k={k} look={look} />}</> })()}
+              : <><rect x={x} y={y} width={w} height={h} fill={look.tape} fillOpacity={0.1} />{box.t === 'newroom' && box.fit ? <><path data-newwalls fillRule="evenodd" fill={look.wall} d={`M${x - box.fit.t.left} ${y - box.fit.t.top}H${x + w + box.fit.t.right}V${y + h + box.fit.t.bottom}H${x - box.fit.t.left}ZM${x} ${y}H${x + w}V${y + h}H${x}Z`} />{geo.walls.filter((q) => box.fit!.on.includes(q.wall.id)).map((q, n) => <path key={n} d={'M' + q.quad.map((c) => `${c.x} ${c.y}`).join('L') + 'Z'} fill={look.tape} fillOpacity={0.55} />)}</> : <rect x={x} y={y} width={w} height={h} fill="none" stroke={look.wall} strokeWidth={3} vectorEffect="non-scaling-stroke" />}{w * k > 30 && <Tape x={x + w / 2} y={y - 15 / k} text={fmt(w, u)} k={k} look={look} />}{h * k > 30 && <Tape x={x - 15 / k} y={y + h / 2} angle={90} text={fmt(h, u)} k={k} look={look} />}</> })()}
             {ground2 && reach && !box && <>{ring.length > 0 && <path d={'M' + [...ring, reach].map((q) => `${q.x} ${q.y}`).join('L') + (ring.length > 1 ? 'Z' : '')} fill={look.tape} fillOpacity={0.15} stroke={look.tape} strokeWidth={3} vectorEffect="non-scaling-stroke" />}{ring.map((q, n) => <circle key={n} cx={q.x} cy={q.y} r={(n ? 4 : 8) / k} fill={n ? look.tape : 'none'} stroke={look.tape} strokeWidth={2.5} vectorEffect="non-scaling-stroke" />)}<circle cx={reach.x} cy={reach.y} r={5 / k} fill={look.tape} />{ring.length > 0 && dist(ring[ring.length - 1], reach) * k > 40 && <Tape {...add({ x: (ring[ring.length - 1].x + reach.x) / 2, y: (ring[ring.length - 1].y + reach.y) / 2 }, perp(unit(sub(reach, ring[ring.length - 1]))), 16 / k)} angle={angleOf(sub(reach, ring[ring.length - 1]))} text={fmt(dist(ring[ring.length - 1], reach), u)} k={k} look={look} />}</>}
             {cooking.length > 0 && <g data-cooking opacity={kitchen ? 0.95 : 0.6}>{drawOrder(cooking).map((i) => <ItemShape key={i.id} i={i} look={look} />)}</g>}
             {tool === 'wall' && next && <>
@@ -681,7 +682,7 @@ export function PlanCanvas() {
               <circle cx={next.at.x} cy={next.at.y} r={(next.caught ? 9 : 5) / k} fill={next.caught ? 'none' : look.tape} stroke={look.tape} strokeWidth={2.5} vectorEffect="non-scaling-stroke" />
             </>}
             {ghost && (() => { const whole = geo.byId.get(ghost.o.wall)!, q = whole.curved ? touching(geo.walls, ghost.o) : { w: whole, c: add(whole.a, whole.dir, ghost.o.pos), near: 0, far: whole.wall.t, host: whole }; return <path d={path(gapOf(q, ghost.o.w, 2))} fill={look.tape} /> })()}
-            {coming && <><g transform={`translate(${coming.x} ${coming.y}) rotate(${coming.rot})`} opacity={0.85}><Shape i={coming} />{wrong && <rect x={-coming.w / 2} y={-coming.d / 2} width={coming.w} height={coming.d} fill={look.bad} fillOpacity={0.3} stroke={look.bad} strokeWidth={2} vectorEffect="non-scaling-stroke" />}</g></>}
+            {coming && drawOrder(coming).map((i) => <g key={i.id} transform={`translate(${i.x} ${i.y}) rotate(${i.rot})`} opacity={0.85}><Shape i={i} />{wrong[coming.indexOf(i)] && <rect x={-i.w / 2} y={-i.d / 2} width={i.w} height={i.d} fill={look.bad} fillOpacity={0.3} stroke={look.bad} strokeWidth={2} vectorEffect="non-scaling-stroke" />}</g>)}
             {known && <><line x1={known[0].x} y1={known[0].y} x2={known[1].x} y2={known[1].y} stroke="#23262c" strokeWidth={6} vectorEffect="non-scaling-stroke" /><line x1={known[0].x} y1={known[0].y} x2={known[1].x} y2={known[1].y} stroke={look.tape} strokeWidth={3} vectorEffect="non-scaling-stroke" />{known.map((q, n) => <circle key={n} cx={q.x} cy={q.y} r={5 / k} fill={look.tape} stroke="#23262c" strokeWidth={2} vectorEffect="non-scaling-stroke" />)}</>}
             {tape && dist(tape[0], tape[1]) > 0.5 && <><line x1={tape[0].x} y1={tape[0].y} x2={tape[1].x} y2={tape[1].y} stroke={look.tapeInk} strokeWidth={7} vectorEffect="non-scaling-stroke" /><line x1={tape[0].x} y1={tape[0].y} x2={tape[1].x} y2={tape[1].y} stroke={look.tape} strokeWidth={5} vectorEffect="non-scaling-stroke" /><Tape {...add({ x: (tape[0].x + tape[1].x) / 2, y: (tape[0].y + tape[1].y) / 2 }, { x: 0, y: -18 / k })} text={fmt(dist(tape[0], tape[1]), u)} k={k} look={look} /></>}
           </g>
@@ -691,14 +692,15 @@ export function PlanCanvas() {
       {carry?.live && client && !client.over && createPortal(<svg data-held className="pointer-events-none fixed z-[60]" style={{ left: client.x, top: client.y, transform: 'translate(-50%, -50%)', opacity: 0.85 }} width={Math.min(150, carry.preset.w * k)} height={Math.min(150, carry.preset.d * k)} viewBox={`${-carry.preset.w / 2} ${-carry.preset.d / 2} ${carry.preset.w} ${carry.preset.d}`}><Shape i={{ ...carry.preset, ...carry.preset.opt }} /></svg>, document.body)}
       {carry?.held && <p className="pointer-events-none absolute left-1/2 top-[76px] z-20 -translate-x-1/2 rounded-full bg-ink px-4 py-2 font-medium text-panel">Click to put it down. Q and E turn it, Esc lets go.</p>}
       {quick && <div data-quick className="glass absolute z-10 flex -translate-x-1/2 items-center gap-0.5 rounded-full p-1 empty:hidden" style={{ left: quick.left, top: quick.top }}><Quick items={picked} opening={selOpen?.o} wall={selWall} room={quick.room} rename={sel?.type === 'room' ? () => setNaming({ key: sel.ids[0] }) : undefined} /></div>}
-      {tool !== 'select' && !carry && HINTS[tool] && <div style={chain.length ? { pointerEvents: 'none', opacity: 0.6 } : undefined} className="glass absolute left-1/2 top-[72px] z-10 flex w-max -translate-x-1/2 items-center gap-3 rounded-full py-1 pl-4 pr-1 text-[12px]">{tool === 'wall' && <div className="-ml-3 flex rounded-full bg-hover p-0.5" role="radiogroup" aria-label="How to draw">{([[false, 'One wall'], [true, 'Joined up']] as const).map(([v, name]) => <button key={name} role="radio" aria-checked={prefs.joined === v} className="h-7 whitespace-nowrap rounded-full px-3 font-medium text-muted aria-checked:bg-tape aria-checked:text-ontape" onClick={() => { setChain([]); useStore.getState().setPrefs({ joined: v }) }}>{name}</button>)}</div>}{tool === 'wall' && <div className="-ml-1 flex rounded-full bg-hover p-0.5" role="radiogroup" aria-label="What kind of wall">{([['in', 'Inside', fmt(prefs.wallT, u)], ['out', 'House outer', fmt(22, u)], ['yard', 'Boundary', `${fmt(22, u)}, ${fmt(180, u)} high`]] as const).map(([v, name, size]) => <button key={v} role="radio" aria-checked={prefs.wallKind === v} title={size} className="h-7 whitespace-nowrap rounded-full px-3 font-medium text-muted aria-checked:bg-tape aria-checked:text-ontape" onClick={() => { setChain([]); useStore.getState().setPrefs({ wallKind: v }) }}>{name}</button>)}</div>}{(tool !== 'wall' || (svg.current?.clientWidth ?? 0) > 1000) && <span className="whitespace-nowrap text-soft">{tool === 'wall' ? WALLS[prefs.wallKind] : HINTS[tool]}</span>}<button className="btn !min-h-[28px] !px-3" onClick={() => set({ tool: 'select', kitchen: null })}>Done</button></div>}
+      {tool !== 'select' && !carry && HINTS[tool] && <div style={chain.length && !prefs.joined ? { pointerEvents: 'none', opacity: 0.6 } : undefined} className="glass absolute left-1/2 top-[72px] z-10 flex w-max -translate-x-1/2 items-center gap-3 rounded-full py-1 pl-4 pr-1 text-[12px]">{tool === 'wall' && <div className="-ml-3 flex rounded-full bg-hover p-0.5" role="radiogroup" aria-label="How to draw">{([[false, 'One wall'], [true, 'Joined up']] as const).map(([v, name]) => <button key={name} role="radio" aria-checked={prefs.joined === v} className="h-7 whitespace-nowrap rounded-full px-3 font-medium text-muted aria-checked:bg-tape aria-checked:text-ontape" onClick={() => { setChain([]); useStore.getState().setPrefs({ joined: v }) }}>{name}</button>)}</div>}{tool === 'wall' && <div className="-ml-1 flex rounded-full bg-hover p-0.5" role="radiogroup" aria-label="What kind of wall">{([['in', 'Inside', fmt(prefs.wallT, u)], ['out', 'House outer', fmt(22, u)], ['yard', 'Boundary', `${fmt(22, u)}, ${fmt(180, u)} high`]] as const).map(([v, name, size]) => <button key={v} role="radio" aria-checked={prefs.wallKind === v} title={size} className="h-7 whitespace-nowrap rounded-full px-3 font-medium text-muted aria-checked:bg-tape aria-checked:text-ontape" onClick={() => { setChain([]); useStore.getState().setPrefs({ wallKind: v }) }}>{name}</button>)}</div>}{(tool !== 'wall' || (svg.current?.clientWidth ?? 0) > 1000) && <span className="whitespace-nowrap text-soft">{tool === 'wall' ? WALLS[prefs.wallKind] : HINTS[tool]}</span>}<button className="btn !min-h-[28px] !px-3" onClick={() => set({ tool: 'select', kitchen: null })}>Done</button></div>}
       {naming && (() => {
         // the name itself becomes a box to type in, right where it stands
-        const t = tags.find((q) => q.key === naming.key), r = geo.rooms.find((q) => q.key === naming.key), z = zones.find((q) => q.id === naming.key), was = naming.zone ? z?.name : r?.name; if (!t || was === undefined) return null
-        const done = (name: string) => { setNaming(null); if (name === was || (naming.zone && !name)) return; edit((p) => { if (naming.zone) p.zones!.find((q) => q.id === naming.key)!.name = name; else setRoom(p, r!, { name }) }) }
-        return <input key={naming.key} autoFocus aria-label="Room name" className="absolute z-20 h-8 w-[190px] -translate-x-1/2 -translate-y-1/2 rounded-[10px] bg-white px-3 text-center font-semibold text-[#23262c] shadow-lg outline-none ring-2 ring-tape" style={{ left: t.at.x * k + cam.x, top: t.at.y * k + cam.y }} defaultValue={was} placeholder="Name this room" maxLength={60} list="room-names" onFocus={(e) => e.target.select()} onPointerDown={(e) => e.stopPropagation()}
+        const t = tags.find((q) => q.key === naming.key), r = geo.rooms.find((q) => q.key === naming.key), z = zones.find((q) => q.id === naming.key) ?? yards.find((q) => q.id === naming.key), was = naming.zone ? z?.name : r?.name; if (!t || was === undefined) return null
+        const done = (name: string) => { setNaming(null); if (name === was || (naming.zone && !name)) return; edit((p) => { if (naming.zone) [...(p.zones ?? []), ...(p.yard ?? [])].find((q) => q.id === naming.key)!.name = name; else setRoom(p, r!, { name }) }) }
+        return <input key={naming.key} autoFocus aria-label="Room name" className="absolute z-20 h-8 w-[190px] -translate-x-1/2 -translate-y-1/2 rounded-[10px] bg-white px-3 text-center font-semibold text-[#23262c] shadow-lg outline-none ring-2 ring-tape" style={{ left: t.at.x * k + cam.x, top: t.at.y * k + cam.y }} defaultValue={was} placeholder="Name this room" maxLength={60} list={yards.some((q) => q.id === naming.key) ? 'yard-names' : 'room-names'} onFocus={(e) => e.target.select()} onPointerDown={(e) => e.stopPropagation()}
           onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur(); if (e.key === 'Escape') { e.currentTarget.value = was; e.currentTarget.blur() } }} onBlur={(e) => done(e.target.value.trim())} />
       })()}
+      <datalist id="yard-names">{['Garden', 'Front garden', 'Back garden', 'Driveway', 'Parking', 'Patio', 'Braai area', 'Pool area', 'Vegetable garden', 'Path', 'Courtyard', 'Play area'].map((n) => <option key={n} value={n} />)}</datalist>
       <datalist id="room-names">{ROOM_NAMES.filter((n) => !n.includes(' and ')).map((n) => <option key={n} value={n} />)}</datalist>
       {menu && <ContextMenu key={`${menu.x},${menu.y}`} menu={menu} close={closeMenu} />}
       {tool === 'scale' && known && (

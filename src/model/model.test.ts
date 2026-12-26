@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest'
+import { chairsAt, isTable, mostSeats, seatFor, seatsOf, tuckMost } from './seats'
+import { fitRoom } from './beside'
 import { addLoop, addRound, addWall, bendWall, closeGap, gapAt, slot, aimWall, nodeAt, setRoom, slideWall, stretchWall } from './edit'
 import { dist, solve } from './geometry'
 import { mend, emptyPlan, ell, examplePlan, fromPreset, isPlan, rect } from './plans'
@@ -8,7 +10,7 @@ import { CATALOG, others } from './catalog'
 import { partsOf } from './parts'
 import { CATALOG as ALL } from './catalog'
 import type { Geo } from './geometry'
-import type { Item } from './types'
+import type { Item, Pt } from './types'
 import { inside } from './geometry'
 import { fitKitchen, sidesOf, swapUnit, UNITS, WISHES } from './kitchen'
 import { answer, work } from './calc'
@@ -365,4 +367,34 @@ describe('walls that start in the open, and garden walls', () => {
     for (let k = 0; k < 3; k++) addWall(p, nodeAt(p, at[k], 0.5), nodeAt(p, at[k + 1], 0.5), 22, false, 180)
     const g = solve(p); expect(g.rooms).toHaveLength(1); expect(g.rooms[0].area).toBe(120000); expect(isPlan(p)).toBe(true); addStorey(p, true); expect(p.walls).toHaveLength(4); expect(p.nodes).toHaveLength(4)
   })
+})
+
+describe('a room drawn against another', () => {
+  const near = (w = 400, h = 300) => { const p = emptyPlan(); addLoop(p, rect(0, 0, w, h), 11); return solve(p).walls }
+  const fit = (a: Pt, b: Pt, t = 11) => fitRoom(a, b, near(), 14, t, (v) => Math.round(v / 5) * 5)
+  it('takes the shared wall, wherever on it the pointer is', () => {
+    for (const x of [390, 400, 405, 411, 424]) for (const y of [-20, -11, -4, 0, 12]) for (const y2 of [290, 300, 306, 311, 322]) {
+      const f = fit({ x, y }, { x: 700, y: y2 }); expect([f.x0, f.y0, f.y1]).toEqual([411, 0, 300]); expect(f.x1 - f.x0).toBe(290)
+      const g = fit({ x: 700, y: y2 }, { x, y }); expect([g.x0, g.y0, g.y1]).toEqual([411, 0, 300]) } })
+  it('does the same above, below and to the left', () => {
+    const up = fit({ x: 3, y: -8 }, { x: 405, y: -250 }); expect([up.x0, up.x1, up.y1]).toEqual([0, 400, -11])
+    const down = fit({ x: -9, y: 303 }, { x: 409, y: 500 }); expect([down.x0, down.x1, down.y0]).toEqual([0, 400, 311])
+    const left = fit({ x: -3, y: -9 }, { x: -300, y: 308 }); expect([left.x1, left.y0, left.y1]).toEqual([-11, 0, 300]) })
+  it('is as thick as the wall it shares, and free elsewhere', () => {
+    const f = fit({ x: 405, y: 0 }, { x: 700, y: 300 }, 22); expect(f.t).toEqual({ top: 11, right: 22, bottom: 11, left: 11 })
+    const g = fit({ x: 2003, y: 2002 }, { x: 2302, y: 2203 }); expect([g.x0, g.y0, g.x1, g.y1]).toEqual([2005, 2000, 2300, 2205]); expect(g.on).toEqual([]) })
+  it('goes past both walls where two rooms stand back to back', () => {
+    const p = emptyPlan(); addLoop(p, rect(0, 0, 400, 300), 11); addLoop(p, rect(411, 0, 300, 300), 11)
+    const f = fitRoom({ x: 405, y: 303 }, { x: 716, y: 600 }, solve(p).walls, 14, 11, Math.round); expect([f.x0, f.x1, f.y0]).toEqual([411, 711, 311]) })
+})
+
+describe('tables that come with chairs', () => {
+  const sets = CATALOG.filter((p) => seatsOf(p)), stand = (p: (typeof CATALOG)[number], rot = 0): Item => ({ id: 't', kind: p.kind, name: p.name, w: p.w, d: p.d, h: p.h, z: 0, rot, color: p.color, x: 500, y: 400 })
+  it('have as many as their name says, none in the way of another', () => {
+    expect(sets).toHaveLength(11)
+    for (const p of sets) for (const rot of [0, 90, 30]) { const t = stand(p, rot), c = seatFor(p), l = chairsAt(t, c, seatsOf(p), 'g'), said = /(\d+) seats/.exec(p.name); expect(l, p.name).toHaveLength(said ? Number(said[1]) : seatsOf(p)); expect(findIssues([t, ...l], solve(emptyPlan())), p.name).toEqual([]) } })
+  it('all face the table', () => { for (const p of sets) for (const c of chairsAt(stand(p, 90), seatFor(p), seatsOf(p), 'g')) { const a = (c.rot * Math.PI) / 180, to = -Math.sin(a) * (500 - c.x) + Math.cos(a) * (400 - c.y); expect(to, p.name).toBeGreaterThan(20) } })
+  it('take any number up to what fits', () => { for (const p of sets) { const c = seatFor(p), most = mostSeats(p, c); expect(most).toBeGreaterThanOrEqual(seatsOf(p)); for (let n = 1; n <= most; n++) { const l = chairsAt(stand(p), c, n, 'g'); expect(l, `${p.name} ${n}`).toHaveLength(n); expect(findIssues(l, solve(emptyPlan())), `${p.name} ${n}`).toEqual([]) } } })
+  it('push in as far as they go without meeting', () => { for (const p of sets) { const c = seatFor(p), n = seatsOf(p), most = tuckMost(p, c, n); expect(most, p.name).toBeGreaterThanOrEqual(14); expect(most).toBeLessThanOrEqual(c.d); for (const tuck of [-30, 0, 999]) { const t = { ...stand(p), tuck }, l = chairsAt(t, c, n, 'g'); expect(findIssues([t, ...l], solve(emptyPlan())), `${p.name} ${tuck}`).toEqual([]) } } })
+  it('leaves coffee tables and halls alone', () => { for (const n of ['Coffee table', 'Side table', 'Console table', 'Workbench']) { const p = CATALOG.find((q) => q.name === n)!; expect([seatsOf(p), isTable(p)]).toEqual([0, false]) } })
 })
