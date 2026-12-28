@@ -1,17 +1,22 @@
+import { Shape } from '../canvas/Drawing'
+import { HANGINGS, Looks, OPENINGS, SIDES } from './Looks'
 import type { ReactNode } from 'react'
-import { AlertTriangle, Armchair, BrickWall, SquareDashed, Columns2, ListChecks, ArrowUpToLine, ChevronsRight, Group, Pin, Ungroup, ImageUp, Minus, Plus, Ruler, Spline, BookmarkPlus, Copy, FlipHorizontal2, Lock, LockOpen, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
+import { AlertTriangle, Armchair, BrickWall, SquareDashed, Columns2, ArrowUpToLine, ChevronsRight, Group, Pin, Ungroup, ImageUp, Minus, Plus, Ruler, Spline, BookmarkPlus, Copy, FlipHorizontal2, Lock, LockOpen, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useRef } from 'react'
 import type { Curtain, FloorLook, Item, Opening, OpeningKind } from '../model/types'
 import { uid } from '../model/types'
-import { add, angleOf, inside, isBent, norm360, perp, sub } from '../model/geometry'
+import { add, angleOf, dist, inside, isBent, norm360, perp, sub } from '../model/geometry'
 import type { RoomGeo } from '../model/geometry'
+import { skewWalls, straighten } from '../model/joints'
 import { aimWall, bendWall, closeGap, setRoom, settle, stretchWall, wallLen } from '../model/edit'
 import { ghosts, issuesIn, isStructure, mayItem } from '../model/modes'
 import type { Issue } from '../model/fit'
 import { KitchenPanel, ChairCount, SwapUnit, Variants } from './Kitchen'
+import { isPicture, picOf, PICS } from '../model/pics'
+import { Picture } from '../canvas/Drawing'
 import { tableSet } from '../model/seats'
 import { YardPanel, ZonePanel } from './Yard'
-import { backToWall, findIssues, findTight, gaps } from '../model/fit'
+import { stackOf, backToWall, findIssues, findTight, gaps } from '../model/fit'
 import { SWATCHES } from '../model/catalog'
 import { ELL } from '../model/parts'
 import { fmt, fmtArea } from '../model/units'
@@ -61,7 +66,7 @@ function CurtainOptions({ o, set }: { o: Opening; set: (fn: (q: Opening) => void
   const { edit, say } = useStore.getState(), c = o.curtain, tick = (x: Partial<Curtain>) => set((q) => { q.curtain = { ...q.curtain!, ...x } })
   const all = () => { edit((p) => { for (const q of p.openings) if (canHang(q)) { if (c) q.curtain = { ...c }; else delete q.curtain } }); say(c ? 'Every window on this floor has them now.' : 'Curtains taken down on this floor.') }
   return <div className="space-y-3 rounded-[14px] bg-hover p-3">
-    <label className="block"><span className="lab">Curtains or blinds</span><select className="field" value={c?.style ?? ''} onChange={(e) => { const style = e.target.value as Curtain['style'] | ''; set((q) => { if (!style) delete q.curtain; else q.curtain = { open: 0.6, long: true, ...q.curtain, style } }) }}><option value="">None</option>{CURTAINS.map((s) => <option key={s.style} value={s.style}>{s.name}</option>)}</select></label>
+    <Looks label="Curtains or blinds" list={HANGINGS} value={c?.style ?? ''} onSet={(style) => set((q) => { if (!style) delete q.curtain; else q.curtain = { open: 0.6, long: true, ...q.curtain, style } })} />
     {c && <>
       <label className="block"><span className="lab">How far open: {Math.round(c.open * 100)}%</span><input type="range" className="w-full accent-tape" min={0} max={1} step={0.05} value={c.open} onPointerDown={() => joinSteps(true)} onPointerUp={() => joinSteps(false)} onChange={(e) => tick({ open: Number(e.target.value) })} /></label>
       {isCloth(c) && o.sill >= 5 && <Switch label="Down to the floor" on={!!c.long} onSet={(long) => tick({ long })} />}
@@ -80,12 +85,12 @@ function StairOptions({ i, set, floorH }: { i: Item; set: (p: Partial<Item>) => 
     set({ rail: join(i.rail, to === 'rail'), wall: join(i.wall, to === 'wall') })
   }
   return <>
-    <label className="block"><span className="lab">Style</span><select className="field" value={i.kind} onChange={(e) => restyle(e.target.value)}>{STAIRS.map((s) => <option key={s.kind} value={s.kind}>{s.name}</option>)}</select></label>
+    <Looks label="Style" tall={64} value={i.kind} onSet={restyle} list={STAIRS.map((s) => { const m = Math.max(s.w, s.d) * 1.06; return { id: s.kind, name: s.name.replace(/ stairs$/, ''), pic: <svg viewBox={`${-m / 2} ${-m / 2} ${m} ${m}`} className="h-full w-full" aria-hidden><Shape i={{ kind: s.kind, w: s.w, d: s.d, h: i.h, color: i.color, flip: i.flip }} /></svg> } })} />
     <Row>
       <div className="min-w-0 flex-1"><span className="lab">Steps</span><div className="field flex items-center justify-between !px-1"><button className="icon !h-7 !w-7" aria-label="Fewer steps" disabled={n <= 3} onClick={() => set({ steps: n - 1 })}><Minus size={14} /></button><span>{n}</span><button className="icon !h-7 !w-7" aria-label="More steps" disabled={n >= 40} onClick={() => set({ steps: n + 1 })}><Plus size={14} /></button></div></div>
       <div className="flex-1" />
     </Row>
-    <Row>{(['left', 'right'] as const).map((side) => { if (side === 'right' && i.kind === 'stairs-spiral') return null; const now = onSide(i.wall, side) ? 'wall' : onSide(i.rail, side) ? 'rail' : ''; return <label key={side} className="min-w-0 flex-1"><span className="lab">{i.kind === 'stairs-spiral' ? 'Around it' : side === 'left' ? 'Left, going up' : 'Right, going up'}</span><select className="field" value={now} onChange={(e) => put(side, e.target.value)}><option value="">Open</option><option value="rail">Railing</option><option value="wall">Wall</option></select></label> })}</Row>
+    {(['left', 'right'] as const).map((side) => side === 'right' && i.kind === 'stairs-spiral' ? null : <Looks key={side} label={i.kind === 'stairs-spiral' ? 'Around it' : side === 'left' ? 'On the left, going up' : 'On the right, going up'} list={SIDES} value={onSide(i.wall, side) ? 'wall' : onSide(i.rail, side) ? 'rail' : ''} onSet={(to) => put(side, to)} />)}
     {i.wall && <p className="text-[12px] text-muted">The wall goes all the way up to the ceiling, in the colour of the room.</p>}
     <p className={`text-[12px] ${hard ? 'text-warn' : 'text-muted'}`}>Each step is {fmt(rise, u)} high and {fmt(going, u)} deep. {hard}</p>
     <Switch label="Open underneath" on={!!i.open} onSet={(open) => set({ open })} />
@@ -94,6 +99,16 @@ function StairOptions({ i, set, floorH }: { i: Item; set: (p: Partial<Item>) => 
   </>
 }
 
+/** Walls that are only just out of true, which is hardly ever meant. */
+function Skew({ n }: { n: number }) {
+  const locked = useStore((s) => s.prefs.lockWalls), { edit, say } = useStore.getState()
+  return <div className="rounded-[14px] bg-hover p-3"><p className="font-medium">{n > 1 ? `${n} walls are slightly skew` : 'Slightly skew'}</p><p className="mt-1 text-[12px] text-soft">Less than 5° off. This makes every wall like that straight, and keeps the corners joined.</p><button className="btn mt-3 w-full" onClick={() => (locked ? say('The walls are locked. Press L to unlock them.') : edit((p) => straighten(p)))}><Ruler size={16} />Straighten</button></div>
+}
+/** What's above and below this on the plan, so each of them can be picked. */
+function Pile({ i, items }: { i: Item; items: Item[] }) {
+  const u = useStore((s) => s.prefs.unit), set = useStore.getState().set, l = stackOf(i, items).slice(0, 7); if (l.length < 2) return null
+  return <div><h3 className="mb-1.5 font-medium">In the same spot</h3><ul className="rounded-[14px] bg-hover p-1">{l.map((q) => <li key={q.id}><button aria-pressed={q === i} className={`flex w-full items-center gap-2 rounded-[10px] px-2 py-1.5 text-left ${q === i ? 'font-medium' : 'text-soft hover:bg-panel'}`} style={q === i ? { boxShadow: 'inset 0 0 0 2px var(--tape)' } : undefined} onClick={() => set({ sel: { type: 'item', ids: [q.id] } })}><span className="min-w-0 flex-1 truncate">{q.name}</span><span className="flex-none text-[11px] text-muted">{q.z > 0.5 ? `${fmt(q.z, u)} up` : 'On the floor'}</span></button></li>)}</ul><p className="mt-1.5 text-[12px] text-muted">On the plan, click the same spot again for the next one down.</p></div>
+}
 export function Inspector() {
   const { sel, plan, geo, prefs, focusLen, mine, tool, gap } = useStore(), items = useItems(), u = prefs.unit
   const { edit, set, setMine, say } = useStore.getState(), furnish = prefs.mode === 'furnish', build = prefs.mode === 'build'
@@ -135,19 +150,22 @@ export function Inspector() {
         {actions}<Warn ids={ids} /><Tight id={i.id} />
         <Row><Size label="Width" value={i.w} min={1} onSet={(w) => one({ w })} /><Size label="Depth" value={i.d} min={1} onSet={(d) => one({ d })} /><Size label="Height" value={i.h} min={0.5} max={600} onSet={(h) => one({ h })} /></Row>
         <Row><Angle label="Turned" value={i.rot} onSet={(rot) => one({ rot: norm360(rot) })} /><Size label="Off the floor" value={i.z} max={500} onSet={(z) => one({ z })} /></Row>
+        <Pile i={i} items={items} />
         <SwapUnit i={i} /><Variants i={i} /><ChairCount i={i} />
         {isStairs(i.kind) && <StairOptions i={i} set={one} floorH={plan.wallH + SLAB} />}
         {ELL.has(i.kind) && <button className="btn w-full" onClick={() => one({ flip: !i.flip })}><FlipHorizontal2 size={16} />Corner on the other side</button>}
         {g.length > 0 && !i.locked && <div><h3 className="mb-2 font-medium">Space around it</h3><div className="grid grid-cols-2 gap-2">{(['left', 'right', 'back', 'front'] as const).map((s) => { const q = g.find((x) => x.side === s); return q ? <Size key={s} label={{ left: 'Left', right: 'Right', back: 'Behind', front: 'In front' }[s]} value={q.d} onSet={(d) => { const at = add(i, q.dir, q.d - d); one({ x: at.x, y: at.y }) }} /> : <div key={s}><span className="lab">{{ left: 'Left', right: 'Right', back: 'Behind', front: 'In front' }[s]}</span><p className="py-2 text-muted">Open</p></div> })}</div></div>}
-        <Colours value={i.color} onSet={(color) => one({ color })} />
+        {isPicture(i.kind) && <div><span className="lab">Picture</span><div className="grid grid-cols-4 gap-1.5">{PICS.map((p) => <button key={p.id} title={p.name} aria-label={p.name} aria-pressed={picOf(i.pic) === p} className="h-[58px] overflow-hidden rounded-[10px]" style={picOf(i.pic) === p ? { boxShadow: '0 0 0 2px var(--panel), 0 0 0 4px var(--tape)' } : undefined} onClick={() => one({ pic: p.id })}><Picture id={p.id} w={62} h={58} /></button>)}</div></div>}
+        <Colours label={isPicture(i.kind) ? 'Frame' : 'Colour'} value={i.color} onSet={(color) => one({ color })} />
         <Words label="Name" value={i.name} onSet={(name) => name && one({ name })} />
-        <button className="btn w-full" onClick={() => { setMine([{ id: uid(), cat: 'My furniture', custom: true, kind: i.kind, name: i.name, w: i.w, d: i.d, h: i.h, z: i.z, color: i.color, opt: { flip: i.flip, steps: i.steps, open: i.open, rail: i.rail, wall: i.wall } }, ...mine]); say(`${i.name} is in My furniture`) }}><BookmarkPlus size={16} />Keep in My furniture</button>
+        <button className="btn w-full" onClick={() => { setMine([{ id: uid(), cat: 'My furniture', custom: true, kind: i.kind, name: i.name, w: i.w, d: i.d, h: i.h, z: i.z, color: i.color, opt: { flip: i.flip, steps: i.steps, open: i.open, rail: i.rail, wall: i.wall, pic: i.pic } }, ...mine]); say(`${i.name} is in My furniture`) }}><BookmarkPlus size={16} />Keep in My furniture</button>
       </Panel>
     )
   }
   if (sel?.type === 'wall') {
     const w = geo.byId.get(sel.ids[0]); if (!w) return null
-    const seen = geo.rooms.flatMap((r) => r.edges.filter((e) => e.wall === w.wall.id).map((e) => ({ r, e })))
+    // one side for each room it's in, the longest. Standing free in a room it shows both its sides there
+    const seen = geo.rooms.flatMap((r) => { const l = r.edges.filter((e) => e.wall === w.wall.id).sort((a, b) => dist(b.p, b.q) - dist(a.p, a.q)); return l.length ? [{ r, e: l[0], both: l.some((e) => e.forward !== l[0].forward) }] : [] })
     const change = (fn: (p: typeof plan) => void) => prefs.lockWalls ? say('The walls are locked. Press L to unlock them.') : edit(fn)
     const shown = seen[0]?.e.len ?? w.len, id = w.wall.id
     // the corner this wall makes with the one before it
@@ -155,8 +173,8 @@ export function Inspector() {
     const oa = other && angleOf(sub(geo.nodes.get(other.a === w.wall.a ? other.b : other.a)!, w.a))
     const rel = other ? norm360(angleOf(w.dir) - oa! + 180) - 180 : 0
     const bent = isBent(w.wall), bend = w.wall.bend ?? 0, outward = Math.sign(perp(w.dir).x * w.out.x + perp(w.dir).y * w.out.y) || 1
-    const painted = seen.map(({ r }) => { const side = sideIn(geo, id, r.key), key = side === 1 ? 'paintR' as const : 'paintL' as const, own = w.wall[key]
-      return <div key={r.key} className="space-y-2"><Colours label={seen.length > 1 ? `Colour in ${r.name || 'this room'}` : 'Colour of this wall'} list={PAINTS} value={own ?? r.paint ?? PLASTER} onSet={(c) => edit((p) => { p.walls.find((v) => v.id === id)![key] = c })} />{own && <button className="btn w-full" onClick={() => edit((p) => { delete p.walls.find((v) => v.id === id)![key] })}>Same as the rest of the room</button>}</div> })
+    const painted = seen.map(({ r, both }) => { const side = sideIn(geo, id, r.key), key = side === 1 ? 'paintR' as const : 'paintL' as const, own = w.wall[key]
+      return <div key={r.key} className="space-y-2"><Colours label={seen.length > 1 ? `Colour in ${r.name || 'this room'}` : 'Colour of this wall'} list={PAINTS} value={own ?? r.paint ?? PLASTER} onSet={(c) => edit((p) => { const v = p.walls.find((q) => q.id === id)!; v[key] = c; if (both) v.paintL = v.paintR = c })} />{own && <button className="btn w-full" onClick={() => edit((p) => { const v = p.walls.find((q) => q.id === id)!; delete v[key]; if (both) { delete v.paintL; delete v.paintR } })}>Same as the rest of the room</button>}</div> })
     if (bent) return (
       <Panel title="Curved wall" sub={Math.abs(bend) > 0.497 ? 'A semicircle' : `Part of a circle ${fmt((w.len * (0.25 + bend * bend)) / Math.abs(bend), u)} across`}>
         <Row><Size label="Straight across" value={w.len} min={20} focus={focusLen} onSet={(n) => change((p) => stretchWall(p, id, n - w.len))} /><Size label="Bows out by" value={Math.abs(bend) * w.len} min={0} max={w.len / 2} onSet={(n) => change((p) => bendWall(p, id, (Math.sign(bend) * n) / w.len))} /></Row>
@@ -172,6 +190,7 @@ export function Inspector() {
       <Panel title={w.wall.low ? 'Boundary wall' : 'Wall'} sub={w.wall.low ? 'Outside, on the ground' : seen.length ? `Measured inside ${seen[0].r.name || 'the room'}` : 'Not part of a closed room yet'}>
         <Row><Size label="Length" value={shown} min={5} focus={focusLen} onSet={(n) => change((p) => stretchWall(p, id, n - shown))} />
           {other ? <Angle label="Corner" value={Math.abs(rel)} onSet={(n) => change((p) => { aimWall(p, id, oa! + (rel < 0 ? -n : n)); settle(p) })} /> : <Angle label="Angle" value={norm360(-angleOf(w.dir))} onSet={(n) => change((p) => { aimWall(p, id, -n); settle(p) })} />}</Row>
+        {skewWalls(plan).some((v) => v.id === id) && <Skew n={1} />}
         {seen.length > 1 && <p className="text-[12px] text-muted">On the other side, in {seen[1].r.name || 'the next room'}, it measures {fmt(seen[1].e.len, u)}.</p>}
         <Size label="Thickness" value={w.wall.t} min={2} max={100} onSet={(t) => change((p) => { p.walls.find((v) => v.id === id)!.t = t })} />
         {seen.length === 0 && <Switch label="Boundary wall" hint="Low, around the garden" on={!!w.wall.low} onSet={(on) => change((p) => { const v = p.walls.find((q) => q.id === id)!; if (on) v.low = 180; else delete v.low })} />}
@@ -180,7 +199,7 @@ export function Inspector() {
         {painted}
         <button className="btn w-full" onClick={() => change((p) => bendWall(p, id, outward * 0.2))}><Spline size={16} />Curve this wall</button>
         {!build && seen.length > 0 && <button className="btn w-full" onClick={() => startKitchen(seen[0].e.at)}><Ruler size={16} />Fit a kitchen here</button>}
-        <p className="text-[12px] text-muted">Drag the wall to slide it, its yellow corners to move them, or the round handle beside it to curve it.</p>
+        <p className="text-[12px] text-muted">Drag the wall to slide it. Pull a yellow end and it runs on in its own line until it meets another wall. Detach it to move it somewhere else. Alt pulls a corner to any angle.</p>
         <button className="btn bad w-full" onClick={removeSelected}><Trash2 size={16} />Delete wall</button>
       </Panel>
     )
@@ -192,7 +211,7 @@ export function Inspector() {
     const swings = o.kind === 'door' || o.kind === 'double'
     return (
       <Panel title={{ door: 'Door', double: 'Double door', sliding: 'Sliding door', arch: 'Open doorway', window: 'Window' }[o.kind]} sub="Drag it along the wall, or onto another one.">
-        <label className="block"><span className="lab">Type</span><select className="field" value={o.kind} onChange={(e) => { const kind = e.target.value as OpeningKind; one((q) => { q.kind = kind; if (kind === 'window' && !q.sill) { q.sill = 90; q.h = 120 } if (kind !== 'window') { q.sill = 0; if (q.h < 180) q.h = 203 } if (kind === 'double' && q.w < 120) q.w = 163; if (kind === 'sliding' && q.w < 120) q.w = 180 }) }}><option value="door">Door</option><option value="double">Double door</option><option value="sliding">Sliding door</option><option value="arch">Open doorway</option><option value="window">Window</option></select></label>
+        <Looks label="Type" list={OPENINGS} value={o.kind} onSet={(kind) => one((q) => { q.kind = kind; if (kind === 'window' && !q.sill) { q.sill = 90; q.h = 120 } if (kind !== 'window') { q.sill = 0; if (q.h < 180) q.h = 203 } if (kind === 'double' && q.w < 120) q.w = 163; if (kind === 'sliding' && q.w < 120) q.w = 180 })} />
         <Row><Size label="Width" value={o.w} min={20} max={L} onSet={(w) => one((q) => { q.w = w })} /><Size label="Height" value={o.h} min={20} max={600} onSet={(h) => one((q) => { q.h = h })} /></Row>
         <Row>{([0, 1] as const).map((n) => <div key={n} className="min-w-0 flex-1" onPointerEnter={() => set({ end: n })} onPointerLeave={() => set({ end: null })} onFocus={() => set({ end: n })} onBlur={() => set({ end: null })}><Size label={n ? 'From the other' : 'From one end'} value={n ? L - o.pos - o.w / 2 : o.pos - o.w / 2} max={L - o.w} onSet={(v) => one((q) => { q.pos = n ? L - v - q.w / 2 : v + q.w / 2 })} /></div>)}</Row>
         {o.kind === 'window' && <Size label="Height of the sill" value={o.sill} max={400} onSet={(s) => one((q) => { q.sill = s })} />}
@@ -248,8 +267,8 @@ export function Inspector() {
     <Panel title={build ? 'Structure' : issues.length || tight.length ? (plan.layouts.length > 1 ? layoutOf(plan).name : 'Your plan') : items.length ? 'Everything fits' : 'Add some furniture'} sub={build ? (!all.some((i) => !isStructure(i)) ? 'Walls, doors, windows and stairs' : prefs.ghosts ? 'The furniture shows faintly. It turns red where the building runs into it.' : 'The furniture is hidden, not gone.') : items.length ? `${items.length} ${items.length === 1 ? 'item' : 'items'} in ${layoutOf(plan).name}` : 'Click something in the list, then click where it goes.'}>
       {!furnish && geo.rooms.some((r) => r.area > 5000000) && <div className="rounded-[14px] bg-hover p-3"><p className="font-medium">These rooms are huge. Did you type millimetres?</p><p className="mt-1 text-[12px] text-soft">Sizes are being read as {{ cm: 'centimetres', m: 'metres', mm: 'millimetres', ft: 'feet' }[u]}. Fixing it makes the walls ten times smaller and switches to millimetres.</p><button className="btn main mt-3 w-full" onClick={() => { edit((p) => rescale(p, 0.1)); useStore.getState().setPrefs({ unit: 'mm' }); requestAnimationFrame(() => window.dispatchEvent(new Event('kamer:fit'))) }}>Yes, fix the sizes</button></div>}
       <Warn /><Tight />
+      {!furnish && skewWalls(plan).length > 0 && <Skew n={skewWalls(plan).length} />}
       {build && all.some((i) => !isStructure(i)) && <Switch label="Show the furniture faintly" on={prefs.ghosts} onSet={(ghosts) => useStore.getState().setPrefs({ ghosts })} />}
-      {!build && items.length > 0 && <button className="btn w-full" onClick={() => set({ dialog: 'list' })}><ListChecks size={16} />Furniture list</button>}
       {!build && items.length > 0 && <button className="btn w-full" onClick={() => set({ dialog: 'compare' })}><Columns2 size={16} />{plan.layouts.length > 1 ? 'Compare layouts' : 'Try another layout'}</button>}
       {geo.rooms.length > 0 && <ul>{geo.rooms.map((r) => <li key={r.key}><button className="-mx-2 flex w-[calc(100%+16px)] justify-between rounded-[10px] px-2 py-1.5 hover:bg-hover" onClick={() => set({ sel: { type: 'room', ids: [r.key] } })}><span>{r.name || 'Room'}</span><span className="tabular-nums text-soft">{fmtArea(r.area, u)}</span></button></li>)}{geo.rooms.length > 1 && <li className="mt-1 flex justify-between border-t border-line pt-2 font-medium"><span>Total</span><span className="tabular-nums">{fmtArea(total, u)}</span></li>}</ul>}
       {!geo.rooms.length && geo.walls.length > 0 && <p className="text-soft">The walls don’t join up yet. Finish on the corner you started from to make a room.</p>}
@@ -271,7 +290,7 @@ export function SidePanel() {
   return <>
     {mode !== 'show' && !out && tool === 'select' && <div className="group absolute inset-y-0 right-0 z-10 flex w-4 items-center justify-end" title="Details" onPointerEnter={(e) => { if (!e.buttons) set({ peek: true }) }}><span className="mr-1 h-14 w-1 rounded-full bg-muted opacity-60 group-hover:opacity-100" /></div>}
     <aside ref={box} inert={!out} aria-label="Details" style={{ width: DOCK }} onPointerEnter={() => clearTimeout(timer.current)} onPointerLeave={mode === 'show' || tool === 'kitchen' ? undefined : leave}
-      className={`absolute inset-y-0 right-0 z-30 flex flex-col border-l border-line bg-panel transition-[transform,visibility] duration-200 ease-out ${out ? '' : 'invisible translate-x-full'} ${mode === 'show' ? '' : 'shadow-[-12px_0_32px_rgb(0_0_0/0.28)]'}`}>
+      className={`absolute inset-y-0 right-0 z-30 flex flex-col bg-panel transition-[transform,visibility] duration-200 ease-out ${out ? '' : 'invisible translate-x-full'} ${mode === 'show' ? '' : 'shadow-[-12px_0_32px_rgb(0_0_0/0.28)]'}`}>
       <button className="icon !absolute right-2 top-3 z-10 !h-8 !w-8 bg-panel" title={mode === 'show' ? 'Auto-hide this panel (I)' : 'Keep this panel open (I)'} aria-label={mode === 'show' ? 'Auto-hide this panel' : 'Keep this panel open'} onClick={() => { setPrefs({ panel: mode === 'show' ? 'auto' : 'show' }); set({ peek: false }) }}>{mode === 'show' ? <ChevronsRight size={17} /> : <Pin size={15} />}</button>
       <div className="scroll min-h-0 flex-1" key={sel ? sel.type + sel.ids.join() : 'plan'}><Inspector /></div>
     </aside>

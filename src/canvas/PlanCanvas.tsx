@@ -5,9 +5,10 @@ import { add, angleOf, bounds, clamp, cross, dist, dot, fromAngle, gapOf, inside
 import type { WallGeo } from '../model/geometry'
 import type { Geo } from '../model/geometry'
 import { fitRoom, type Fitted } from '../model/beside'
-import { setRoom, addLoop, addWall, bendWall, gapAt, holding, slot, moveRoom, nodeAt, roomIsFree, slideWall } from '../model/edit'
+import { setRoom, addLoop, addWall, bendWall, gapAt, holding, slot, moveRoom, nodeAt, roomIsFree } from '../model/edit'
+import { carryWall, fuse, isCorner, isLoose, pullEnd, slideWall } from '../model/joints'
 import { rect } from '../model/plans'
-import { drawOrder, findIssues, footprint, gaps, leaves, magnet, nearestFace, overlap, perchHeight } from '../model/fit'
+import { backToWall, drawOrder, findIssues, footprint, gaps, leaves, magnet, nearestFace, overlap, perchHeight, stackAt } from '../model/fit'
 import { ghosts, issuesIn, mayItem, mayOpening } from '../model/modes'
 import { fmt, parse } from '../model/units'
 import { ContextMenu } from '../ui/ContextMenu'
@@ -24,16 +25,17 @@ import { ItemShape, Names, path, Rooms, Shape, Sizes, tagSize, tagsOf, Tape, Wal
 import type { Tag } from './Drawing'
 import { LOOKS_2D } from './look'
 import { useImage } from '../services/images'
+import { guards } from '../model/guard'
 import { below, stairHoles, stairwells } from '../model/storeys'
 
 type Drag =
   | { t: 'pan'; sx: number; sy: number; x: number; y: number }
-  | { t: 'items'; from: Pt; start: Item[]; lead: string; moved: boolean; narrow?: string; copy?: boolean }
+  | { t: 'items'; from: Pt; start: Item[]; lead: string; moved: boolean; narrow?: string; /** a second click on the same spot goes to what's underneath */ next?: string; copy?: boolean }
   | { t: 'resize'; sx: number; sy: number; start: Item; off: Pt; moved: boolean }
   | { t: 'rotate'; c: Pt; start: Item[]; a0: number; moved: boolean }
-  | { t: 'node'; id: string; plan: Plan; moved: boolean }
+  | { t: 'node'; id: string; end: 'a' | 'b'; plan: Plan; moved: boolean }
   | { t: 'bend'; id: string; from: Pt; plan: Plan; bend: number; moved: boolean }
-  | { t: 'wall'; id: string; from: Pt; plan: Plan; moved: boolean }
+  | { t: 'wall'; id: string; from: Pt; plan: Plan; geo: Geo; loose: boolean; moved: boolean }
   | { t: 'opening'; id: string; grab: number; moved: boolean; copy?: boolean }
   | { t: 'room'; key: string; from: Pt; plan: Plan; geo: Geo; moved: boolean }
   | { t: 'newwall'; sx: number; sy: number; moved: boolean }
@@ -46,10 +48,10 @@ type Drag =
   | { t: 'trace'; from: Pt; x: number; y: number; moved: boolean }
 
 /** The room with room to spare on every side: panels sit over the canvas, so keep the plan clear of them. */
-const pads = (library: boolean) => ({ l: library ? 372 : 100, r: 44, t: 90, b: 92 })
+export const pads = (library: boolean) => ({ l: library ? 372 : 100, r: 44, t: 90, b: 92 })
 
 export function PlanCanvas() {
-  const { plan, geo, sel, tool, cam, prefs, carry, hint, gap, kitchen, ground } = useStore()
+  const { plan, geo, sel, tool, cam, prefs, carry, hint, gap, kitchen, ground, split } = useStore()
   const { set, edit, items: change, mark, say } = useStore.getState()
   const mode = prefs.mode, furnish = mode === 'furnish', may = (i: Item) => mayItem(mode, i)
   const items = useItems(), all = layoutOf(plan).items, faint = useMemo(() => ghosts(mode, prefs.ghosts, all), [mode, prefs.ghosts, all]), look = LOOKS_2D[prefs.theme], u = prefs.unit, k = cam.k
@@ -61,7 +63,7 @@ export function PlanCanvas() {
   const [chain, setChain] = useState<Pt[]>([]), [typed, setTyped] = useState({ len: '', ang: '' })
   const [tape, setTape] = useState<[Pt, Pt] | null>(null)
   const [known, setKnown] = useState<[Pt, Pt] | null>(null), [real, setReal] = useState(''), realBox = useRef<HTMLInputElement>(null)
-  const photo = useImage(plan.trace?.img), under = useMemo(() => { const s = below(plan); return s ? { geo: solve(s), wells: stairwells(s), holes: stairHoles(s) } : null }, [plan.others, plan.floor])
+  const photo = useImage(plan.trace?.img), under = useMemo(() => { const s = below(plan); return s ? { geo: solve(s), wells: stairwells(s), holes: stairHoles(s), lower: s } : null }, [plan.others, plan.floor])
   const drawing = tool === 'wall' || tool === 'room' || tool === 'yard' || tool === 'zone', ground2 = tool === 'yard' || tool === 'zone', [square, setSquare] = useState(false), made = useRef<Sel>(null)
   const zones = plan.zones ?? [], yards = yardsOf(plan), [ring, setRing] = useState<Pt[]>([]), ringNow = useRef<Pt[]>([]); ringNow.current = ring
   const [client, setClient] = useState<{ x: number; y: number; over: boolean } | null>(null)
@@ -87,7 +89,7 @@ export function PlanCanvas() {
     const r = svg.current?.getBoundingClientRect()
     if (!r?.width) return
     const s = useStore.getState(), wide = r.width > 760
-    const idle = s.tool === 'select', pad = wide ? pads(idle && s.prefs.library) : { l: 40, r: 40, t: 84, b: 92 }, out = s.tool === 'yard'
+    const idle = s.tool === 'select', pad = wide ? pads(idle && s.prefs.library) : { l: s.split ? 112 : 40, r: s.split ? 58 : 40, t: 84, b: 92 }, out = s.tool === 'yard'
     if (out) pad.b = 190
     else if (s.prefs.names && s.geo.rooms.length && wide) { pad.l += 40; pad.r += 40; pad.t += 26; pad.b += 26 } // for the names outside
     const tr = s.plan.trace, all = bounds(s.geo, [...layoutOf(s.plan).items, ...corners(yardsOf(s.plan)), ...(tr && !s.geo.walls.length ? [{ x: tr.x, y: tr.y, w: tr.w * 0.72, d: tr.h * 0.72 }] : [])]) ?? { x: -250, y: -200, w: 500, h: 400 }
@@ -99,7 +101,7 @@ export function PlanCanvas() {
     set({ cam: { k: nk, x: pad.l + aw / 2 - (b.x + b.w / 2) * nk, y: pad.t + ah / 2 - (b.y + b.h / 2) * nk } })
   }, [set])
 
-  useLayoutEffect(() => { fit() }, [fit])
+  useLayoutEffect(() => { if (lastAt.keep) lastAt.keep = false; else fit() }, [fit])
   useEffect(() => {
     const el = svg.current!
     const wheel = (e: WheelEvent) => {
@@ -357,20 +359,22 @@ export function PlanCanvas() {
     if (h.rs && picked[0]) { const [sx, sy] = h.rs.split(',').map(Number); const s = picked[0], q = rotate(sub(p, s), -s.rot); drag.current = { t: 'resize', sx, sy, start: s, off: { x: sx ? q.x - (sx * s.w) / 2 : 0, y: sy ? q.y - (sy * s.d) / 2 : 0 }, moved: false }; return }
     if (h.spin) { const c = middle(picked); drag.current = { t: 'rotate', c, start: picked.filter((i) => !i.locked), a0: angleOf(sub(p, c)), moved: false }; return }
     if (h.bend && !prefs.lockWalls) { drag.current = { t: 'bend', id: h.bend, from: p, plan, bend: plan.walls.find((w) => w.id === h.bend)?.bend ?? 0, moved: false }; return }
-    if (h.node && !prefs.lockWalls) { drag.current = { t: 'node', id: h.node, plan, moved: false }; return }
+    if (h.node && !prefs.lockWalls) { drag.current = { t: 'node', id: sel!.ids[0], end: h.node as 'a' | 'b', plan, moved: false }; return }
     if (h.item) {
-      let ids = lead?.type === 'item' ? lead.ids : [], narrow: string | undefined
+      let ids = lead?.type === 'item' ? lead.ids : [], narrow: string | undefined, next: string | undefined
+      // what's chosen stays chosen when it's under something else, so you can drag it from there
+      if (!(e.shiftKey || e.metaKey || e.ctrlKey) && picked.length) { const pile = stackAt(p, items.filter(may)), mine = pile.find((i) => i.id === h.item && ids.includes(i.id)) ?? pile.find((i) => ids.includes(i.id)); if (mine) { h.item = mine.id; const n = pile.findIndex((i) => i === mine), rest = [...pile.slice(n + 1), ...pile.slice(0, n)].find((i) => !ids.includes(i.id)); next = rest?.id } }
       if (e.shiftKey || e.metaKey || e.ctrlKey) { const all = withGroup([h.item], items); ids = ids.includes(h.item) ? ids.filter((i) => !all.includes(i)) : [...ids, ...all] }
       else if (!ids.includes(h.item)) ids = withGroup([h.item], items)
       else if (ids.length > 1) narrow = h.item
       ids = ids.filter((id) => items.some((i) => i.id === id && may(i)))
       set({ sel: ids.length ? { type: 'item', ids } : null })
-      if (ids.includes(h.item)) drag.current = { t: 'items', from: p, start: items.filter((i) => ids.includes(i.id) && (e.altKey || !i.locked)), lead: h.item, moved: false, narrow, copy: e.altKey }
+      if (ids.includes(h.item)) drag.current = { t: 'items', from: p, start: items.filter((i) => ids.includes(i.id) && (e.altKey || !i.locked)), lead: h.item, moved: false, narrow, next, copy: e.altKey }
       return
     }
     if (h.size) return set({ sel: { type: 'wall', ids: [h.size] }, focusLen: Date.now(), peek: true })
     if (h.opening) { const g = geo.openings.find((q) => q.o.id === h.opening)!; set({ sel: { type: 'opening', ids: [h.opening] } }); if (!furnish) drag.current = { t: 'opening', id: h.opening, grab: dot(sub(p, g.c), g.w.dir), moved: false, copy: e.altKey }; return }
-    if (h.wall) { set({ sel: { type: 'wall', ids: [h.wall] } }); if (!prefs.lockWalls) drag.current = { t: 'wall', id: h.wall, from: p, plan, moved: false }; return }
+    if (h.wall) { set({ sel: { type: 'wall', ids: [h.wall] }, focusLen: 0 }); if (!prefs.lockWalls) drag.current = { t: 'wall', id: h.wall, from: p, plan, geo, loose: isLoose(plan, h.wall), moved: false }; return }
     if (h.name) { set({ sel: { type: 'room', ids: [h.name] } }); if (!prefs.lockWalls && !furnish) drag.current = { t: 'room', key: h.name, from: p, plan, geo, moved: false }; return }
     if (h.ground) { set({ sel: { type: 'yard', ids: [h.ground] }, peek: true }); const y = yards.find((q) => q.id === h.ground)!; drag.current = { t: 'yard', id: y.id, from: p, pts: y.pts, moved: false }; return }
     if (h.yard && h.tag) { set({ sel: { type: 'yard', ids: [h.yard] } }); const y = yards.find((q) => q.id === h.yard)!; drag.current = { t: 'yard', id: y.id, from: p, pts: y.pts, moved: false }; return }
@@ -411,6 +415,9 @@ export function PlanCanvas() {
         const rest = items.filter((i) => !g.start.some((s) => s.id === i.id))
         let at: Pt = { x: Math.round(lead0.x + by.x), y: Math.round(lead0.y + by.y) }, lines: [Pt, Pt][] = []
         if (prefs.magnet && !e.shiftKey) { const m = magnet({ ...lead0, x: lead0.x + by.x, y: lead0.y + by.y }, geo, rest, 9 / k); if (m.lines.length) at = m; lines = m.lines }
+        // a picture goes from wall to wall, and turns to face the room
+        const hung = lead0.kind === 'art' && g.start.length === 1 && prefs.magnet && !e.shiftKey ? backToWall({ ...lead0, x: lead0.x + by.x, y: lead0.y + by.y }, geo, 120) : null
+        if (hung) { setGuides([]); change((l) => l.map((i) => (i.id === lead0.id ? { ...i, ...hung } : i)), false); break }
         setGuides(lines)
         const d = sub(at, lead0)
         change((l) => l.map((i) => { const s = g.start.find((q) => q.id === i.id); if (!s) return i; const n = { ...i, x: s.x + d.x, y: s.y + d.y }; const stood = perchHeight(s, rest, true), on = s.z > 0.5 && stood !== null && Math.abs(stood - s.z) < 1; n.z = perchHeight(n, rest, on) ?? (on ? 0 : i.z); return n }), false)
@@ -437,10 +444,13 @@ export function PlanCanvas() {
       }
       case 'node': {
         first()
-        let at = { x: snap(p.x), y: snap(p.y) }; const lines: [Pt, Pt][] = []
-        if (!e.shiftKey) for (const n of g.plan.nodes) if (n.id !== g.id) { if (Math.abs(n.x - p.x) < tol * 0.7) { at.x = n.x; lines.push([n, at]) } if (Math.abs(n.y - p.y) < tol * 0.7) { at.y = n.y; lines.push([n, at]) } }
+        const w0 = g.plan.walls.find((q) => q.id === g.id)!, id = w0[g.end], both = e.altKey || isCorner(g.plan, g.id, g.end)
+        let at = both ? { x: snap(p.x), y: snap(p.y) } : { ...p }; const lines: [Pt, Pt][] = []
+        if (!e.shiftKey && both) for (const n of g.plan.nodes) if (n.id !== id) { if (Math.abs(n.x - p.x) < tol * 0.7) { at.x = n.x; lines.push([n, at]) } if (Math.abs(n.y - p.y) < tol * 0.7) { at.y = n.y; lines.push([n, at]) } }
         setGuides(lines)
-        edit((pl) => { pl.nodes = structuredClone(g.plan.nodes); pl.openings = structuredClone(g.plan.openings); holding(pl, () => Object.assign(pl.nodes.find((n) => n.id === g.id)!, at)) }, false)
+        edit((pl) => { pl.nodes = structuredClone(g.plan.nodes); pl.openings = structuredClone(g.plan.openings); pl.walls = structuredClone(g.plan.walls)
+          if (e.altKey) holding(pl, () => Object.assign(pl.nodes.find((n) => n.id === id)!, at)) // everything that's joined there, at any angle
+          else pullEnd(pl, g.id, g.end, at, { reach: tol, step, free: e.shiftKey }) }, false)
         break
       }
       case 'bend': {
@@ -453,9 +463,13 @@ export function PlanCanvas() {
         break
       }
       case 'wall': {
-        const w = geo.byId.get(g.id)
+        const w = g.geo.byId.get(g.id)
         if (!w) return
-        const n = perp(w.dir), far = dot(sub(p, g.from), n), near = geo.walls.filter((q) => q.wall.id !== g.id && !q.curved && ![q.wall.a, q.wall.b].some((x) => x === w.wall.a || x === w.wall.b) && Math.abs(cross(q.dir, w.dir)) < 0.01).flatMap((q) => [q.quad[0], q.quad[3]]), was = { a: g.plan.nodes.find((q) => q.id === w.wall.a)! }
+        if (g.loose) { // not joined to anything: anywhere you like
+          const by = sub(p, g.from); if (!g.moved && len2(by) * k < 4) return
+          first(); edit((pl) => { pl.nodes = structuredClone(g.plan.nodes); pl.openings = structuredClone(g.plan.openings); pl.walls = structuredClone(g.plan.walls); carryWall(pl, g.id, { x: snap(by.x), y: snap(by.y) }, { reach: tol, step, free: e.shiftKey }) }, false); break
+        }
+        const n = perp(w.dir), far = dot(sub(p, g.from), n), near = g.geo.walls.filter((q) => q.wall.id !== g.id && !q.curved && Math.abs(cross(q.dir, w.dir)) < 0.01).flatMap((q) => [q.quad[0], q.quad[3]]), was = { a: g.plan.nodes.find((q) => q.id === w.wall.a)! }
         const level = free ? null : nearestBy(near.map((q) => dot(sub(q, was.a), n)).flatMap((o) => [o, o - dot(w.out, n) * w.wall.t]), (o) => Math.abs(o - far), tol * 0.7), by = level ?? snap(far)
         if (!g.moved && Math.abs(dot(sub(p, g.from), n)) * k < 4) return
         first()
@@ -525,8 +539,10 @@ export function PlanCanvas() {
   const up = () => {
     const g = drag.current
     drag.current = null; setGuides([])
+    if ((g?.t === 'wall' || g?.t === 'node') && g.moved) edit((pl) => { const l = [g.plan, pl].flatMap((q) => { const w = q.walls.find((v) => v.id === g.id); return w ? [w.a, w.b] : [] }), n = new Set([...l, ...pl.walls.filter((v) => l.includes(v.a) || l.includes(v.b)).flatMap((v) => [v.a, v.b])]); fuse(pl, [...n], g.id) }, false)
     if (g?.t === 'newwall' && g.moved) place(undefined, true) // dragged out: one wall, and done
-    if (g?.t === 'items' && !g.moved && g.narrow) set({ sel: { type: 'item', ids: withGroup([g.narrow], items) } })
+    if (g?.t === 'items' && !g.moved && g.next && !g.copy) set({ sel: { type: 'item', ids: withGroup([g.next], items) } })
+    else if (g?.t === 'items' && !g.moved && g.narrow) set({ sel: { type: 'item', ids: withGroup([g.narrow], items) } })
     if (g?.t === 'known') { if (known && dist(known[0], known[1]) * k > 12) realBox.current?.focus(); else setKnown(null) }
     if (g?.t === 'box') {
       const a = g.from, b = g.to, x0 = Math.min(a.x, b.x), y0 = Math.min(a.y, b.y), x1 = Math.max(a.x, b.x), y1 = Math.max(a.y, b.y)
@@ -561,19 +577,20 @@ export function PlanCanvas() {
   }
 
   /* Something dragged in from the library: listen everywhere, since it starts outside the canvas. */
+  // always listening, so that even the quickest tap is noticed: it can be over before the screen has caught up with it starting
   useEffect(() => {
-    if (!carry) return
     const over = (e: PointerEvent) => { const r = svg.current!.getBoundingClientRect(); return document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-canvas]') && e.clientX > r.left }
     const mv = (e: PointerEvent) => { const c = useStore.getState().carry; if (!c) return; setMouse(world(e)); setClient({ x: e.clientX, y: e.clientY, over: !!over(e) }); const live = c.live || Math.hypot(e.clientX - c.sx, e.clientY - c.sy) > 6; if (live !== c.live) set({ carry: { ...c, live } }) }
     const end = (e: PointerEvent) => {
-      const c = useStore.getState().carry; if (c?.held) return // waiting for the click that puts it down
-      if (c && !c.live && e.type !== 'pointercancel') { setClient({ x: e.clientX, y: e.clientY, over: false }); return set({ carry: { ...c, live: true, held: true } }) } // a plain click picks it up
-      set({ carry: null }); if (!c || e.type === 'pointercancel') return
+      const c = useStore.getState().carry; if (!c || c.held) return // waiting for the click that puts it down
+      const near = !over(e) && Math.hypot(e.clientX - c.sx, e.clientY - c.sy) < 40 // a click with a bit of a wobble is still a click
+      if ((!c.live || near) && e.type !== 'pointercancel') { setClient({ x: e.clientX, y: e.clientY, over: false }); return set({ carry: { ...c, live: true, held: true } }) } // a plain click picks it up
+      set({ carry: null }); if (e.type === 'pointercancel') return
       if (over(e)) addItem(c.preset, world(e), c.turn)
     }
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', end); window.addEventListener('pointercancel', end)
     return () => { window.removeEventListener('pointermove', mv); window.removeEventListener('pointerup', end); window.removeEventListener('pointercancel', end) }
-  }, [carry, geo, set, world])
+  }, [set, world])
   const coming = carry?.live && client?.over ? landingSet(carry.preset, mouse, carry.turn) : null, lead0 = coming?.[0]
   const wrong = useMemo(() => { const s = new Set<string>(); if (coming) { const ids = new Set(coming.map((i) => i.id)); for (const n of findIssues([...all, ...coming], geo, under?.wells)) for (const id of [n.id, n.other ?? '']) if (ids.has(id)) s.add(id) } return coming?.map((i) => s.has(i.id)) ?? [] }, [lead0?.x, lead0?.y, lead0?.rot, coming?.length, all, geo, under])
 
@@ -582,7 +599,7 @@ export function PlanCanvas() {
   const clear = useMemo(() => (one && one.h > 3 ? gaps(one, geo, items).filter((g) => g.d > 0.5) : []), [one, geo, items])
   const selWall = sel?.type === 'wall' ? geo.byId.get(sel.ids[0]) : undefined
   const selOpen = sel?.type === 'opening' ? geo.openings.find((g) => g.o.id === sel.ids[0]) : undefined
-  const nodesShown = tool === 'select' && !prefs.lockWalls && selWall ? plan.nodes.filter((n) => n.id === selWall.wall.a || n.id === selWall.wall.b) : []
+  const nodesShown = tool === 'select' && !prefs.lockWalls && selWall ? (['a', 'b'] as const).map((end) => ({ end, ...geo.nodes.get(selWall.wall[end])! })) : []
   // names step aside for furniture, but hold still while something's being dragged
   const lastTags = useRef<Tag[]>([]), tags = useMemo(() => (busy && lastTags.current.length && busy !== 'pan' ? lastTags.current : tagsOf(geo, zones, [...items, ...faint], k, true, prefs.dims, yards)), [geo, plan.zones, plan.yard, plan.floor?.id, items, faint, k, busy, prefs.dims]); lastTags.current = tags
   /** Where the quick buttons go: just under what's chosen. */
@@ -611,7 +628,7 @@ export function PlanCanvas() {
     <div className="absolute inset-0" data-canvas>
       <svg ref={svg} className="h-full w-full touch-none" style={{ background: look.bg, cursor: hold ? 'grab' : carry?.held ? 'copy' : tool === 'select' ? 'default' : 'crosshair' }}
         onMouseDown={(e) => e.preventDefault()} onPointerDown={down} onPointerMove={move} onPointerUp={up} onPointerCancel={up}
-        onDoubleClick={(e) => { if (tool === 'wall') setChain([]); if (ground2) closeRing.current(); const c = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-ynode]')?.getAttribute('data-ynode'); if (c && selYard && selYard.pts.length > 3) { setPts(selYard.id, selYard.pts.filter((_, n) => n !== Number(c)), true); return shiftSteps(selYard.id, Number(c), -1) } const m = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-ymid]')?.getAttribute('data-ymid'); if (m && selYard) { const n = Number(m), at = world(e), a = selYard.pts[n], s = toSegment(at, a, selYard.pts[(n + 1) % selYard.pts.length]); useStore.getState().mark(); shiftSteps(selYard.id, n, 1); return setPts(selYard.id, [...selYard.pts.slice(0, n + 1), s.at, ...selYard.pts.slice(n + 1)]) } const id = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-item]')?.getAttribute('data-item'); if (tool !== 'select') return; if (id) return set({ sel: { type: 'item', ids: [id] } }); const under = document.elementFromPoint(e.clientX, e.clientY); if (!under) return; const h = hit({ target: under } as unknown as React.PointerEvent); if (h.name || h.tag) return setNaming({ key: (h.name ?? h.zone ?? h.yard)!, zone: !h.name }); if (h.wall || h.opening || h.size || h.node || h.name || h.ground || h.ymid || h.rs || h.spin) return; if (h.zone) set({ sel: { type: 'zone', ids: [h.zone] }, peek: true }); else if (h.room) set({ sel: { type: 'room', ids: [h.room] }, peek: true }); else if (h.yard && !furnish) set({ sel: { type: 'yard', ids: [h.yard] }, peek: true }) }} onContextMenu={openMenu} role="application" aria-label="Floor plan">
+        onDoubleClick={(e) => { if (tool === 'wall') setChain([]); if (ground2) closeRing.current(); const c = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-ynode]')?.getAttribute('data-ynode'); if (c && selYard && selYard.pts.length > 3) { setPts(selYard.id, selYard.pts.filter((_, n) => n !== Number(c)), true); return shiftSteps(selYard.id, Number(c), -1) } const m = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-ymid]')?.getAttribute('data-ymid'); if (m && selYard) { const n = Number(m), at = world(e), a = selYard.pts[n], s = toSegment(at, a, selYard.pts[(n + 1) % selYard.pts.length]); useStore.getState().mark(); shiftSteps(selYard.id, n, 1); return setPts(selYard.id, [...selYard.pts.slice(0, n + 1), s.at, ...selYard.pts.slice(n + 1)]) } const id = document.elementFromPoint(e.clientX, e.clientY)?.closest('[data-item]')?.getAttribute('data-item'); if (tool !== 'select') return; if (id) return items.find((i) => i.id === id)?.group && !stackAt(world(e), items.filter(may)).length ? set({ sel: { type: 'item', ids: [id] } }) : undefined; const under = document.elementFromPoint(e.clientX, e.clientY); if (!under) return; const h = hit({ target: under } as unknown as React.PointerEvent); if (h.name || h.tag) return setNaming({ key: (h.name ?? h.zone ?? h.yard)!, zone: !h.name }); if (h.wall || h.opening || h.size || h.node || h.name || h.ground || h.ymid || h.rs || h.spin) return; if (h.zone) set({ sel: { type: 'zone', ids: [h.zone] }, peek: true }); else if (h.room) set({ sel: { type: 'room', ids: [h.room] }, peek: true }); else if (h.yard && !furnish) set({ sel: { type: 'yard', ids: [h.yard] }, peek: true }) }} onContextMenu={openMenu} role="application" aria-label="Floor plan">
         <defs><pattern id="dots" width={gridStep * k} height={gridStep * k} x={cam.x} y={cam.y} patternUnits="userSpaceOnUse"><circle cx={1} cy={1} r={1} fill={look.grid} /></pattern></defs>
         <rect width="100%" height="100%" fill="url(#dots)" />
         <g transform={`translate(${cam.x} ${cam.y}) scale(${k})`}>
@@ -621,7 +638,8 @@ export function PlanCanvas() {
           {plan.trace && photo && <image href={photo} x={-plan.trace.w / 2} y={-plan.trace.h / 2} width={plan.trace.w} height={plan.trace.h} preserveAspectRatio="none" opacity={tool === 'scale' ? 1 : plan.trace.op} transform={`translate(${plan.trace.x} ${plan.trace.y}) rotate(${plan.trace.rot})`} pointerEvents="none" />}
           {under && <g pointerEvents="none">
             {[...under.geo.byId.values()].map((w) => <path key={w.wall.id} d={path(w.quad)} fill={look.soft} fillOpacity={0.16} stroke={look.soft} strokeOpacity={0.7} strokeWidth={1} strokeDasharray="4 4" vectorEffect="non-scaling-stroke" />)}
-            {under.holes.map((w, n) => <g key={n}><path d={path(w)} fill={look.bg} stroke={look.soft} strokeWidth={1.5} strokeDasharray="6 4" vectorEffect="non-scaling-stroke" /><path d={w.length === 4 ? `M${w[0].x} ${w[0].y}L${w[2].x} ${w[2].y}M${w[1].x} ${w[1].y}L${w[3].x} ${w[3].y}` : ''} {...line} stroke={look.soft} strokeOpacity={0.5} /><text transform={`translate(${w.reduce((s, q) => s + q.x, 0) / w.length} ${w.reduce((s, q) => s + q.y, 0) / w.length}) scale(${1 / k})`} textAnchor="middle" y={4} fontSize={12} fontWeight={600} fill={look.ink} stroke={look.bg} strokeWidth={4} paintOrder="stroke">Stairs</text></g>)}
+            {under.holes.map((w, n) => <g key={n}><path d={path(w)} fill={look.bg} stroke={look.soft} strokeWidth={1.5} strokeDasharray="6 4" vectorEffect="non-scaling-stroke" /><path d={w.length === 4 ? `M${w[0].x} ${w[0].y}L${w[2].x} ${w[2].y}M${w[1].x} ${w[1].y}L${w[3].x} ${w[3].y}` : ''} {...line} stroke={look.soft} strokeOpacity={0.5} /><g data-stairs transform={`translate(${w.reduce((s, q) => s + q.x, 0) / w.length} ${w.reduce((s, q) => s + q.y, 0) / w.length}) scale(${Math.min(1 / k, Math.min(Math.max(...w.map((q) => q.x)) - Math.min(...w.map((q) => q.x)), Math.max(...w.map((q) => q.y)) - Math.min(...w.map((q) => q.y))) / 50)})`}><rect x={-24} y={-31} width={48} height={62} rx={16} fill={look.bg} /><path d="M3 20h4.500v-4.500H12V11h4.500V6.500H21" transform="translate(-15.6 -28.500) scale(1.3)" fill="none" stroke={look.ink} strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" /><text textAnchor="middle" y={20} fontSize={13} fontWeight={600} fill={look.ink}>Stairs</text></g></g>)}
+            {guards(under.lower, geo, items).map((l, n) => <path key={n} data-guard d={`M${l.map((q) => `${q.x} ${q.y}`).join('L')}`} fill="none" stroke={look.wall} strokeWidth={4} strokeLinejoin="round" />)}
           </g>}
           {items.filter((i) => i.h <= 3).map((i) => <g key={i.id} pointerEvents={may(i) ? undefined : 'none'}><ItemShape i={i} look={look} /></g>)}
           <Walls geo={drawn} look={look} />
@@ -661,7 +679,7 @@ export function PlanCanvas() {
           })()}
           {selYard && <>{selYard.pts.map((a, n) => { const b = selYard.pts[(n + 1) % selYard.pts.length], L = dist(a, b), g = angleOf(sub(b, a)); return L * k > 50 ? <g key={'m' + n} data-ymid={n} style={{ cursor: ['ns', 'nesw', 'ew', 'nwse'][Math.round(norm360(-g) / 45) % 4] + '-resize' }}><title>Drag this side. Double-click it to add a corner.</title><line x1={a.x} y1={a.y} x2={b.x} y2={b.y} stroke="transparent" strokeWidth={14} vectorEffect="non-scaling-stroke" /><rect x={-13} y={-3.5} width={26} height={7} rx={3.5} transform={`translate(${(a.x + b.x) / 2} ${(a.y + b.y) / 2}) rotate(${g}) scale(${1 / k})`} fill="#ffffff" stroke={look.tapeInk} strokeWidth={1.5} /></g> : null })}{selYard.pts.map((a, n) => <g key={n} data-ynode={n} style={{ cursor: 'move' }}><circle cx={a.x} cy={a.y} r={13 / k} fill="transparent" /><circle cx={a.x} cy={a.y} r={6 / k} fill={look.tape} stroke={look.tapeInk} strokeWidth={2} vectorEffect="non-scaling-stroke" /></g>)}</>}
           {tool === 'kitchen' && cook?.room && (kitchen || pull?.live) && (() => { const s = sidesOf(cook.room)[cook.n]; if (!s) return null; const [x0, x1] = range ?? [0, s.len], at = (x: number, v: number) => add(add(s.a, s.t, x), s.in, v); return <>{x1 - x0 > 30 && <Tape {...at((x0 + x1) / 2, 60 + 18 / k)} angle={angleOf(s.t)} text={fmt(x1 - x0, u)} k={k} look={look} pointerEvents="none" />}{kitchen && [x0, x1].map((x, n) => { const q = at(x, 60 + 18 / k), z = at(x, 0); return <g key={n} data-kend={n} style={{ cursor: 'grab' }}><line x1={z.x} y1={z.y} x2={q.x} y2={q.y} stroke={look.tape} strokeWidth={3} vectorEffect="non-scaling-stroke" /><circle cx={q.x} cy={q.y} r={15 / k} fill="transparent" /><circle cx={q.x} cy={q.y} r={7 / k} fill={look.tape} stroke={look.tapeInk} strokeWidth={2} vectorEffect="non-scaling-stroke" /></g> })}</> })()}
-          {nodesShown.map((n) => <g key={n.id} data-node={n.id} style={{ cursor: 'move' }}><circle cx={n.x} cy={n.y} r={14 / k} fill="transparent" /><circle cx={n.x} cy={n.y} r={6 / k} fill={look.tape} stroke={look.tapeInk} strokeWidth={2} vectorEffect="non-scaling-stroke" /></g>)}
+          {nodesShown.map((n) => <g key={n.end} data-node={n.end} style={{ cursor: 'move' }}><circle cx={n.x} cy={n.y} r={14 / k} fill="transparent" /><circle cx={n.x} cy={n.y} r={6 / k} fill={look.tape} stroke={look.tapeInk} strokeWidth={2} vectorEffect="non-scaling-stroke" /></g>)}
 
           <g pointerEvents="none">
             {box && (() => { const x = Math.min(box.from.x, box.to.x), y = Math.min(box.from.y, box.to.y), w = Math.abs(box.to.x - box.from.x), h = Math.abs(box.to.y - box.from.y); return box.t === 'box'
@@ -692,7 +710,7 @@ export function PlanCanvas() {
       {carry?.live && client && !client.over && createPortal(<svg data-held className="pointer-events-none fixed z-[60]" style={{ left: client.x, top: client.y, transform: 'translate(-50%, -50%)', opacity: 0.85 }} width={Math.min(150, carry.preset.w * k)} height={Math.min(150, carry.preset.d * k)} viewBox={`${-carry.preset.w / 2} ${-carry.preset.d / 2} ${carry.preset.w} ${carry.preset.d}`}><Shape i={{ ...carry.preset, ...carry.preset.opt }} /></svg>, document.body)}
       {carry?.held && <p className="pointer-events-none absolute left-1/2 top-[76px] z-20 -translate-x-1/2 rounded-full bg-ink px-4 py-2 font-medium text-panel">Click to put it down. Q and E turn it, Esc lets go.</p>}
       {quick && <div data-quick className="glass absolute z-10 flex -translate-x-1/2 items-center gap-0.5 rounded-full p-1 empty:hidden" style={{ left: quick.left, top: quick.top }}><Quick items={picked} opening={selOpen?.o} wall={selWall} room={quick.room} rename={sel?.type === 'room' ? () => setNaming({ key: sel.ids[0] }) : undefined} /></div>}
-      {tool !== 'select' && !carry && HINTS[tool] && <div style={chain.length && !prefs.joined ? { pointerEvents: 'none', opacity: 0.6 } : undefined} className="glass absolute left-1/2 top-[72px] z-10 flex w-max -translate-x-1/2 items-center gap-3 rounded-full py-1 pl-4 pr-1 text-[12px]">{tool === 'wall' && <div className="-ml-3 flex rounded-full bg-hover p-0.5" role="radiogroup" aria-label="How to draw">{([[false, 'One wall'], [true, 'Joined up']] as const).map(([v, name]) => <button key={name} role="radio" aria-checked={prefs.joined === v} className="h-7 whitespace-nowrap rounded-full px-3 font-medium text-muted aria-checked:bg-tape aria-checked:text-ontape" onClick={() => { setChain([]); useStore.getState().setPrefs({ joined: v }) }}>{name}</button>)}</div>}{tool === 'wall' && <div className="-ml-1 flex rounded-full bg-hover p-0.5" role="radiogroup" aria-label="What kind of wall">{([['in', 'Inside', fmt(prefs.wallT, u)], ['out', 'House outer', fmt(22, u)], ['yard', 'Boundary', `${fmt(22, u)}, ${fmt(180, u)} high`]] as const).map(([v, name, size]) => <button key={v} role="radio" aria-checked={prefs.wallKind === v} title={size} className="h-7 whitespace-nowrap rounded-full px-3 font-medium text-muted aria-checked:bg-tape aria-checked:text-ontape" onClick={() => { setChain([]); useStore.getState().setPrefs({ wallKind: v }) }}>{name}</button>)}</div>}{(tool !== 'wall' || (svg.current?.clientWidth ?? 0) > 1000) && <span className="whitespace-nowrap text-soft">{tool === 'wall' ? WALLS[prefs.wallKind] : HINTS[tool]}</span>}<button className="btn !min-h-[28px] !px-3" onClick={() => set({ tool: 'select', kitchen: null })}>Done</button></div>}
+      {tool !== 'select' && !carry && HINTS[tool] && <div style={chain.length && !prefs.joined ? { pointerEvents: 'none', opacity: 0.6 } : undefined} className={`glass absolute top-[72px] z-10 flex w-max items-center gap-3 py-1 pl-4 pr-1 text-[12px] ${split ? 'left-[76px] max-w-[calc(100%-88px)] flex-wrap rounded-[20px] !gap-x-2 !gap-y-1' : 'left-1/2 -translate-x-1/2 rounded-full'}`}>{tool === 'wall' && <div className="-ml-3 flex rounded-full bg-hover p-0.5" role="radiogroup" aria-label="How to draw">{([[false, 'One wall'], [true, 'Joined up']] as const).map(([v, name]) => <button key={name} role="radio" aria-checked={prefs.joined === v} className="h-7 whitespace-nowrap rounded-full px-3 font-medium text-muted aria-checked:bg-tape aria-checked:text-ontape" onClick={() => { setChain([]); useStore.getState().setPrefs({ joined: v }) }}>{name}</button>)}</div>}{tool === 'wall' && <div className="-ml-1 flex rounded-full bg-hover p-0.5" role="radiogroup" aria-label="What kind of wall">{([['in', 'Inside', fmt(prefs.wallT, u)], ['out', 'House outer', fmt(22, u)], ['yard', 'Boundary', `${fmt(22, u)}, ${fmt(180, u)} high`]] as const).map(([v, name, size]) => <button key={v} role="radio" aria-checked={prefs.wallKind === v} title={size} className="h-7 whitespace-nowrap rounded-full px-3 font-medium text-muted aria-checked:bg-tape aria-checked:text-ontape" onClick={() => { setChain([]); useStore.getState().setPrefs({ wallKind: v }) }}>{name}</button>)}</div>}{(tool !== 'wall' || (svg.current?.clientWidth ?? 0) > 1000) && <span className="whitespace-nowrap text-soft">{tool === 'wall' ? WALLS[prefs.wallKind] : HINTS[tool]}</span>}<button className="btn !min-h-[28px] !px-3" onClick={() => set({ tool: 'select', kitchen: null })}>Done</button></div>}
       {naming && (() => {
         // the name itself becomes a box to type in, right where it stands
         const t = tags.find((q) => q.key === naming.key), r = geo.rooms.find((q) => q.key === naming.key), z = zones.find((q) => q.id === naming.key) ?? yards.find((q) => q.id === naming.key), was = naming.zone ? z?.name : r?.name; if (!t || was === undefined) return null

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
-import { Calculator, RulerDimensionLine, Tag, Columns2, Trees, ListChecks, BrickWall, Layers, Sofa, Keyboard, Printer, PanelRight, AppWindow, Armchair, ImageUp, Box, ChevronDown, Download, FileImage, FolderOpen, Lock, LockOpen, Magnet, Maximize, Minus, MousePointer2, Plus, Redo2, Ruler, Save, Settings, Spline, SquareDashed, Undo2 } from 'lucide-react'
-import { DoorOpen, Footprints, GraduationCap, Orbit, Pencil } from 'lucide-react'
+import { Calculator, RulerDimensionLine, Tag, Columns2, Trees, BrickWall, Layers, Sofa, Keyboard, Printer, PanelRight, AppWindow, Armchair, ImageUp, Box, ChevronDown, Download, FileImage, FolderOpen, Lock, LockOpen, Magnet, Maximize, Minus, MousePointer2, Plus, Redo2, Ruler, Save, SaveAll, Settings, Spline, SquareDashed, Undo2 } from 'lucide-react'
+import { DoorOpen, Footprints, SquareSplitHorizontal, GraduationCap, Pencil } from 'lucide-react'
 import { Floors } from './Floors'
 import { Layouts } from './Layouts'
 import type { Plan, Tool } from '../model/types'
@@ -10,19 +10,19 @@ import { startTour } from './Tour'
 import { listPlans } from '../model/plans'
 import { MODES, mayTool } from '../model/modes'
 import { goTo, here, storeys } from '../model/storeys'
-import { setMode, useStore } from '../store'
+import { setSplit, toPlan, setMode, useStore } from '../store'
 import { addPhoto, canSave, exportPng, exportSvg, isDesktop, openPlanFile, savePlanFile } from '../services/files'
 
 const TOOLS: [Tool, string, string, typeof Box][] = [['select', 'Select and move', 'V', MousePointer2], ['room', 'Rectangular room', 'R', SquareDashed], ['wall', 'Draw walls', 'W', Spline], ['door', 'Door', 'D', DoorOpen], ['window', 'Window', 'N', AppWindow], ['tape', 'Measure', 'T', Ruler]]
 
 /** The first time this asks for a photo; after that it picks the one that's there. */
-export function pickPhoto() { const { plan, set } = useStore.getState(); if (!plan.trace) return addPhoto(); set({ tool: 'select', peek: true, sel: { type: 'trace', ids: [] } }) }
+export function pickPhoto() { const { plan, set } = useStore.getState(); toPlan(); if (!plan.trace) return addPhoto(); set({ tool: 'select', peek: true, sel: { type: 'trace', ids: [] } }) }
 
 /** The panels make way while you draw, so asking for the furniture then also puts the drawing tool down. */
 export function toggleLibrary() { const { tool, prefs, set, setPrefs } = useStore.getState(); setPrefs({ library: tool !== 'select' || !prefs.library }); if (tool !== 'select') set({ tool: 'select' }) }
 
 /** Opens the furniture list at the stairs. */
-export function showStairs() { const { set, setPrefs } = useStore.getState(); setPrefs({ library: true }); set({ section: '' }); set({ tool: 'select', view: '2d', section: 'Stairs' }) }
+export function showStairs() { const { set, setPrefs, view, walking } = useStore.getState(); setPrefs({ library: true }); set({ section: '' }); set({ tool: 'select', view: walking ? '2d' : view, section: 'Stairs' }) }
 
 export function Rail() {
   const { tool, prefs, plan, sel, calc } = useStore(), mode = prefs.mode, { set, setPrefs } = useStore.getState()
@@ -32,10 +32,10 @@ export function Rail() {
       {mode !== 'build' && <B label={prefs.library && tool === 'select' ? 'Hide furniture' : 'Furniture'} k="F" on={prefs.library && tool === 'select'} onClick={toggleLibrary}><Armchair size={19} /></B>}
       {mode !== 'furnish' && <B label={mode === 'build' ? 'Stairs and pillars' : 'Stairs'} k={mode === 'build' ? 'F' : 'S'} on={mode === 'build' && prefs.library && tool === 'select'} onClick={mode === 'build' ? toggleLibrary : showStairs}><svg width={19} height={19} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round"><path d="M3 20h4.500v-4.500H12V11h4.500V6.500H21" /></svg></B>}
       <span className="my-1 h-px w-6 bg-line" />
-      {TOOLS.filter(([t]) => mayTool(mode, t)).map(([t, label, k, I]) => <B key={t} label={label} k={k} on={tool === t} onClick={() => set({ tool: t, ...(t !== 'select' ? { sel: null } : {}) })}><I size={18} /></B>)}
+      {TOOLS.filter(([t]) => mayTool(mode, t)).map(([t, label, k, I]) => <B key={t} label={label} k={k} on={tool === t} onClick={() => { if (t !== 'select') toPlan(); set({ tool: t, ...(t !== 'select' ? { sel: null } : {}) }) }}><I size={18} /></B>)}
       <span className="my-1 h-px w-6 bg-line" />
       {mode !== 'furnish' && <B label="Driveways, lawns and paving" k="G" on={tool === 'yard'} onClick={drawGround}><Trees size={18} /></B>}
-      <B label="Name a part of a room" k="A" on={tool === 'zone'} onClick={() => set({ tool: 'zone', sel: null, carry: null, view: '2d' })}><Tag size={18} /></B>
+      <B label="Name a part of a room" k="A" on={tool === 'zone'} onClick={() => { toPlan(); set({ tool: 'zone', sel: null, carry: null, view: '2d' }) }}><Tag size={18} /></B>
       {mode !== 'furnish' && <B label={plan.trace ? 'Photo to trace' : 'Trace a photo'} k="P" on={sel?.type === 'trace' || tool === 'scale'} onClick={pickPhoto}><ImageUp size={18} /></B>}
       <B label={prefs.magnet ? 'Magnet is on' : 'Magnet is off'} k="M" on={prefs.magnet} onClick={() => setPrefs({ magnet: !prefs.magnet })}><Magnet size={18} /></B>
       {mode !== 'furnish' && <B label={prefs.lockWalls ? 'Walls are locked' : 'Lock walls'} k="L" on={prefs.lockWalls} onClick={() => setPrefs({ lockWalls: !prefs.lockWalls })}>{prefs.lockWalls ? <Lock size={18} /> : <LockOpen size={18} />}</B>}
@@ -61,7 +61,7 @@ const Tile = ({ icon: I, name, title, onClick }: { icon: typeof Box; name: strin
 
 /** Everything about plans as a whole: which one, the ones before it, and getting it out of Kamer. */
 function PlanMenu({ run }: { run: (f: () => void) => () => void }) {
-  const { plan, prefs } = useStore(), { set, edit, load } = useStore.getState(), [past] = useState(() => listPlans().filter((p) => p.id !== plan.id)), show = (dialog: 'new' | 'plans' | 'list' | 'compare' | 'print' | 'settings' | 'keys') => run(() => set({ dialog }))
+  const { plan, prefs } = useStore(), { set, edit, load } = useStore.getState(), [past] = useState(() => listPlans().filter((p) => p.id !== plan.id)), show = (dialog: 'new' | 'plans' | 'compare' | 'print' | 'settings' | 'keys') => run(() => set({ dialog }))
   return <><div className="scroll max-h-[calc(100vh-142px)]">
     <label className="relative block"><input className="field !h-10 !pr-9 font-semibold" aria-label="Plan name" title="Click to rename this plan" defaultValue={plan.name} maxLength={60} onFocus={(e) => e.target.select()} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur() }} onBlur={(e) => { const n = e.target.value.trim(); if (n && n !== plan.name) edit((p) => { p.name = n }) }} /><Pencil size={14} className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-muted" /></label>
     <div className="mt-2 flex gap-2"><button className="btn flex-1" onClick={show('new')}><Plus size={16} />New</button><button className="btn flex-1" onClick={run(openPlanFile)}><FolderOpen size={16} />Open file</button></div>
@@ -69,9 +69,9 @@ function PlanMenu({ run }: { run: (f: () => void) => () => void }) {
       {past.slice(0, 3).map((p) => <button key={p.id} data-recent className="flex h-11 w-full items-center gap-3 rounded-[12px] px-2 text-left hover:bg-hover" onClick={run(() => load(p))}><Mini p={p} /><span className="min-w-0 flex-1 truncate">{p.name}</span><span className="flex-none pr-1 text-[12px] text-muted">{when(p.updated)}</span></button>)}
       <button className="flex h-8 w-full items-center rounded-[12px] px-3 text-[12px] font-medium text-soft hover:bg-hover hover:text-ink" onClick={show('plans')}>All plans</button></>}
     <Head>This plan</Head>
-    <Item icon={ListChecks} onClick={show('list')}>Furniture list</Item>
     {prefs.mode !== 'build' && <Item icon={Columns2} onClick={show('compare')}>{plan.layouts.length > 1 ? 'Compare layouts' : 'Try another layout'}</Item>}
-    {canSave() && <><Item icon={Save} onClick={run(savePlanFile)}>Save to a file</Item>
+    {canSave() && <><Item icon={Save} onClick={run(() => void savePlanFile())}>{isDesktop ? 'Save' : 'Save to a file'}</Item>
+      {isDesktop && <Item icon={SaveAll} onClick={run(() => void savePlanFile(true))}>Save as a new file</Item>}
       <Head>Export</Head>
       <div className="flex gap-1.5 px-1"><Tile icon={Printer} name="Print, PDF" title="Print it, or save it as a PDF, at a real scale" onClick={show('print')} /><Tile icon={FileImage} name="Picture" title="A PNG picture" onClick={run(exportPng)} /><Tile icon={Download} name="Drawing" title="An SVG drawing, for other design apps" onClick={run(exportSvg)} /></div></>}
     </div>
@@ -93,38 +93,41 @@ export function Zoom({ labels }: { labels?: boolean }) {
   )
 }
 /** Draws on the ground floor, wherever you were. */
-export function drawGround() { const { plan, edit, set, prefs } = useStore.getState(), low = storeys(plan)[0]; if (low.id !== here(plan).id) edit((p) => goTo(p, low.id), false); set({ view: '2d', tool: 'yard', sel: null, carry: null, ...(prefs.panel === 'show' ? {} : { peek: false }) }) }
+export function drawGround() { const { plan, edit, set, prefs } = useStore.getState(), low = storeys(plan)[0]; toPlan(); if (low.id !== here(plan).id) edit((p) => goTo(p, low.id), false); set({ view: '2d', tool: 'yard', sel: null, carry: null, ...(prefs.panel === 'show' ? {} : { peek: false }) }) }
+
+/** Which floor and which layout, in the same place at the bottom of every view. */
+export function Place() {
+  const { plan, view, split, prefs, walking, apart } = useStore(), { set, setPrefs } = useStore.getState(), line = <span className="mx-0.5 h-5 w-px bg-line" />
+  return <div data-guide="floors" className="glass flex h-10 items-center gap-1 rounded-full p-1"><Floors />
+    {view === '3d' && !walking && here(plan).level > 0 && <button className="icon !h-8 !w-8" data-on={apart || undefined} aria-pressed={apart} aria-label="Apart" title="Lift the floors apart to see into each one" onClick={() => set({ apart: !apart })}><Layers size={16} /></button>}
+    {(view === '3d' || split) && !walking && <button className="icon !h-8 !w-8" style={prefs.tall ? { background: 'rgb(var(--shade) / .14)', color: 'var(--ink)' } : undefined} aria-pressed={prefs.tall} aria-label="Full-height walls" title={prefs.tall ? 'Show inside walls waist-high, to see over them' : 'Show inside walls at full height'} onClick={() => setPrefs({ tall: !prefs.tall })}><BrickWall size={16} /></button>}
+    {prefs.mode !== 'build' && line}<Layouts /></div>
+}
+
+/** A small floor plan. */
+const PlanIcon = ({ size, className }: { size: number; className?: string }) => <svg width={size} height={size} viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth={2} strokeLinecap="round" strokeLinejoin="round" className={className} aria-hidden><path d="M3 4h18v16H3zM12 4v5M12 14v6M3 13h5M12 14h9" /></svg>
 
 export function TopBar() {
-  const { plan, past, future, view, prefs, walking, apart } = useStore(), beside = useStore((s) => !!s.beside && s.plan.layouts.length > 1), { set, edit, undo, redo, setPrefs } = useStore.getState()
+  const { plan, past, future, view, split, prefs, walking } = useStore(), beside = useStore((s) => !!s.beside && s.plan.layouts.length > 1), working = !beside && !walking, { set, edit, undo, redo, setPrefs } = useStore.getState()
   return (
-    <header className="@container pointer-events-none absolute inset-x-4 top-4 z-20 flex items-start justify-between gap-2 [&>*]:pointer-events-auto" style={{ right: 16 + (view === '2d' && !beside && prefs.panel === 'show' ? 288 : 0), paddingLeft: isDesktop && navigator.userAgent.includes('Mac') ? 76 : undefined }}>
+    <header className="@container pointer-events-none absolute inset-x-4 top-4 z-20 flex items-start justify-between gap-2 [&>*]:pointer-events-auto" style={{ right: 16 + (working && prefs.panel === 'show' ? 288 : 0), paddingLeft: isDesktop && navigator.userAgent.includes('Mac') ? 76 : undefined }}>
       <div data-guide="plan" className="glass flex h-11 items-center gap-1 rounded-full p-1">
         <Menu button={(open, on) => <button className="pill !h-9 max-w-[220px] !text-ink" data-on={on} aria-haspopup="menu" onClick={open}><span className="truncate font-semibold">{plan.name}</span><ChevronDown size={15} className="flex-none" /></button>}>{(close) => { const c = (f: () => void) => () => { close(); f() }; return <>
           <PlanMenu run={c} />
         </> }}</Menu>
       </div>
-      <div className="glass mr-auto flex h-11 items-center gap-1 rounded-full p-1">
+      {/* side by side and while walking there's only looking, so only what helps with that */}
+      {working && <div className="glass mr-auto flex h-11 items-center gap-1 rounded-full p-1">
         <button className="icon" title="Undo (Cmd/Ctrl+Z)" aria-label="Undo" disabled={!past.length} onClick={undo}><Undo2 size={17} /></button>
         <button className="icon" title="Redo (Shift+Cmd/Ctrl+Z)" aria-label="Redo" disabled={!future.length} onClick={redo}><Redo2 size={17} /></button>
-      </div>
-      {view === '3d' ? <div className="glass mr-auto flex h-11 flex-none items-center gap-1 rounded-full p-1">
-        <Way icon={Orbit} name="Above" on={!walking} onClick={() => set({ walking: false })} /><Way icon={Footprints} name="Walk" on={walking} onClick={() => set({ walking: true })} />
-        {here(plan).level > 0 && !walking && <Way icon={Layers} name="Apart" title="Lift the floors apart to see into each one" on={apart} onClick={() => set({ apart: !apart })} />}
-        <span className="mx-0.5 h-5 w-px bg-line" /><Floors down /><span className="mx-0.5 h-5 w-px bg-line" /><Layouts down />
-      </div> : beside ? <div className="glass mr-auto flex h-11 flex-none items-center gap-1 rounded-full p-1"><Floors down /><span className="mx-0.5 h-5 w-px bg-line" /><Layouts down /></div> : <div className="glass mr-auto flex h-11 flex-none items-center gap-1 rounded-full p-1" role="radiogroup" aria-label="What to work on">
+      </div>}
+      {view === '2d' && !beside && <div className="glass mr-auto flex h-11 flex-none items-center gap-1 rounded-full p-1" role="radiogroup" aria-label="What to work on">
         {MODES.map((m, n) => { const I = MODE_ICONS[m.id], on = prefs.mode === m.id; return <button key={m.id} role="radio" aria-checked={on} aria-label={m.name} title={`${m.hint} (Cmd/Ctrl+${n + 1})`} className={`pill !h-9 ${on ? '' : '!w-9 !px-0'}`} data-on={on} onClick={() => setMode(m.id)}><I size={16} className="flex-none" />{on && <span>{m.name}</span>}</button> })}
       </div>}
       <div data-guide="views" className="glass flex h-11 items-center gap-1 rounded-full p-1">
-        <button className="pill !h-9" data-on={view === '2d'} onClick={() => set({ view: '2d' })}>Plan</button>
-        <button className="pill !h-9" data-on={view === '3d'} onClick={() => set({ view: '3d', tool: 'select' })}><Box size={16} />3D</button>
-        {view === '2d' && !beside && <button className="icon" data-on={prefs.panel === 'show'} aria-pressed={prefs.panel === 'show'} title={prefs.panel === 'show' ? 'Side panel stays open. Click to auto-hide it (I)' : 'Side panel hides itself. Click to keep it open (I)'} aria-label="Keep the side panel open" onClick={() => { setPrefs({ panel: prefs.panel === 'show' ? 'auto' : 'show' }); set({ peek: false }) }}><PanelRight size={17} /></button>}
+        {([['Plan', 'The plan from above', PlanIcon, view === '2d' && !split, () => setSplit(false)], ['Split', 'The plan and 3D next to each other (4)', SquareSplitHorizontal, view === '2d' && split, () => setSplit(true)], ['3D', 'See it from above (3)', Box, view === '3d' && !walking, () => set({ view: '3d', walking: false, tool: 'select' })], ['Walk', 'Walk through it', Footprints, walking, () => set({ view: '3d', walking: true, tool: 'select' })]] as const).map(([name, hint, I, on, go]) => <button key={name} className={`pill !h-9 ${on ? '' : '!w-9 !px-0'}`} data-on={on} aria-pressed={on} aria-label={name} title={on ? hint : `${name}: ${hint[0].toLowerCase()}${hint.slice(1)}`} onClick={go}><I size={16} className="flex-none" />{on && <span>{name}</span>}</button>)}
+        {working && <button className="icon relative" aria-pressed={prefs.panel === 'show'} title={prefs.panel === 'show' ? 'Hide the side panel (I)' : 'The side panel is hidden. Click to bring it back (I)'} aria-label="Keep the side panel open" onClick={() => { setPrefs({ panel: prefs.panel === 'show' ? 'auto' : 'show' }); set({ peek: false }) }}><PanelRight size={17} />{prefs.panel !== 'show' && <span className="absolute right-1.5 top-1.5 h-1.5 w-1.5 rounded-full bg-tape" />}</button>}
       </div>
     </header>
   )
-}
-
-/** A way to look: only the one you're using has its name beside it. */
-function Way({ icon: I, name, title, on, onClick }: { icon: typeof Orbit; name: string; title?: string; on: boolean; onClick: () => void }) {
-  return <button className={on ? 'pill !h-9' : 'icon !h-9 !w-9'} data-on={on || undefined} aria-pressed={on} aria-label={name} title={title ?? name} onClick={onClick}><I size={16} />{on && name}</button>
 }

@@ -1,6 +1,6 @@
 import type { FloorLook, Opening, Plan, Pt } from './types'
 import { uid } from './types'
-import { add, arcPoints, clamp, isBent, lineLength, cross, dist, dot, fromAngle, inside, meet, solve, sub, toSegment, unit } from './geometry'
+import { add, arcPoints, clamp, isBent, lineLength, cross, dist, dot, fromAngle, inside, solve, sub, toSegment, unit } from './geometry'
 import type { Geo, RoomGeo } from './geometry'
 
 /* Each of these changes the plan it's given: hand them a copy. */
@@ -22,7 +22,7 @@ export function nodeAt(p: Plan, at: Pt, tol: number): string {
 }
 /** A corner that was just made for a wall still to come has nothing on it yet: that one stays. */
 export function splitWall(p: Plan, id: string, at: Pt): string { const n = cut(p, id, at), all = p.nodes; settle(p); p.nodes = all; return n }
-function cut(p: Plan, id: string, at: Pt): string {
+export function cut(p: Plan, id: string, at: Pt): string {
   const w = p.walls.find((x) => x.id === id)!, n = { id: uid(), x: at.x, y: at.y }
   const here = dist(node(p, w.a), at), second = { ...w, id: uid(), a: n.id }
   p.nodes.push(n); p.walls.push(second); w.b = n.id
@@ -38,10 +38,6 @@ export function addWall(p: Plan, a: string, b: string, t: number, flip = false, 
 export function addLoop(p: Plan, pts: Pt[], t: number | number[]) {
   const ids = pts.map((q) => { const n = { id: uid(), ...q }; p.nodes.push(n); return n.id })
   ids.forEach((id, i) => p.walls.push({ id: uid(), a: id, b: ids[(i + 1) % ids.length], t: typeof t === 'number' ? t : t[i] }))
-}
-export function removeWalls(p: Plan, ids: string[]) {
-  p.walls = p.walls.filter((w) => !ids.includes(w.id))
-  settle(p)
 }
 /** Drops loose corners, and keeps openings on their walls. */
 export function settle(p: Plan) {
@@ -122,26 +118,6 @@ export function aimWall(p: Plan, id: string, deg: number) { holding(p, () => aim
 function aim(p: Plan, id: string, deg: number) {
   const w = p.walls.find((x) => x.id === id)!, a = node(p, w.a)
   Object.assign(node(p, w.b), add(a, fromAngle(deg), dist(a, node(p, w.b))))
-}
-/** Slides a wall sideways; the walls it meets get longer or shorter and keep their angles. */
-export function slideWall(p: Plan, id: string, by: Pt) { holding(p, () => slide(p, id, by)) }
-function slide(p: Plan, id: string, by: Pt) {
-  const w = p.walls.find((x) => x.id === id)!, a = { ...node(p, w.a) }, b = { ...node(p, w.b) }, d = unit(sub(b, a))
-  const place = (n: string, at: Pt) => {
-    const others = p.walls.filter((v) => v.id !== id && (v.a === n || v.b === n))
-    const hits = others.map((v) => meet(add(a, by), d, at, unit(sub(node(p, v.a === n ? v.b : v.a), at)))).filter(Boolean) as Pt[]
-    return hits.length === 1 ? hits[0] : add(at, by)
-  }
-  const na = place(w.a, a), nb = place(w.b, b)
-  if (dot(sub(nb, na), d) < 5) return
-  // a wall that carries on in the same line stays behind: the wall between them makes the step
-  const inLine = (n: string) => p.walls.some((v) => v.id !== id && !isBent(v) && (v.a === n || v.b === n) && Math.abs(cross(unit(sub(node(p, v.b), node(p, v.a))), d)) < 0.01), ends = [['a', w.a, na], ['b', w.b, nb]] as const, steps = ends.filter(([, n, to]) => inLine(n) && dist(node(p, n), to) > 0.5)
-  for (const [, n, to] of ends) if (!steps.some((s) => s[1] === n)) Object.assign(node(p, n), to)
-  for (const [end, n, to] of steps) {
-    const on = p.walls.find((v) => { if (v.id === id || isBent(v) || (v.a !== n && v.b !== n)) return false; const s = toSegment(to, node(p, v.a), node(p, v.b)); return s.d < 0.1 && dist(to, node(p, v.a)) > 1 && dist(to, node(p, v.b)) > 1 })
-    if (on) { w[end] = cut(p, on.id, to); continue }
-    const at = { id: uid(), x: to.x, y: to.y }; p.nodes.push(at); w[end] = at.id; addWall(p, n, at.id, w.t)
-  }
 }
 /** Moves a room, with its name, openings and the furniture standing in it. */
 export function moveRoom(p: Plan, room: RoomGeo, by: Pt) {

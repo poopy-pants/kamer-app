@@ -1,3 +1,4 @@
+import { lift } from './fit'
 import type { Item, Plan, Pt, Storey } from './types'
 import { uid } from './types'
 import { addLoop, nodeAt, setRoom } from './edit'
@@ -67,6 +68,7 @@ export const lastPlan = () => listPlans().find((p) => p.id === read(LAST, '')) ?
 export function mend(p: Plan): number {
   let n = 0
   for (const s of [p, ...(p.others ?? [])]) {
+    for (const l of s.layouts) l.items = lift(l.items)
     const ends = new Set(s.nodes.map((q) => q.id)), was = s.walls.length
     s.walls = s.walls.filter((w) => ends.has(w.a) && ends.has(w.b)); n += was - s.walls.length
     if (was !== s.walls.length) { const left = new Set(s.walls.map((w) => w.id)); s.openings = s.openings.filter((o) => left.has(o.wall)) }

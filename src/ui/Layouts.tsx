@@ -22,7 +22,7 @@ const Mini = memo(function Mini({ l, dark }: { l: Layout; dark: boolean }) {
 })
 
 /** Which layout you're on. Everything else about them is in its menu, which stays open while you click from one to the next. */
-export function Layouts({ down }: { down?: boolean }) {
+export function Layouts() {
   const plan = useStore((s) => s.plan), build = useStore((s) => s.prefs.mode === 'build'), dark = useStore((s) => s.prefs.theme === 'dark'), beside = useStore((s) => !!s.beside), many = plan.layouts.length > 1, { set, say } = useStore.getState(), now = layoutOf(plan)
   const [open, setOpen] = useState(false), box = useRef<HTMLDivElement>(null)
   useEffect(() => { if (!open) return; const out = (e: Event) => { if (e instanceof KeyboardEvent ? e.key === 'Escape' : !box.current?.contains(e.target as Node)) setOpen(false) }; window.addEventListener('pointerdown', out, true); window.addEventListener('keydown', out); return () => { window.removeEventListener('pointerdown', out, true); window.removeEventListener('keydown', out) } }, [open])
@@ -30,8 +30,8 @@ export function Layouts({ down }: { down?: boolean }) {
   const row = 'flex h-9 w-full items-center gap-3 rounded-[12px] px-3 text-left hover:bg-hover', key = (k: string) => <kbd className="ml-auto font-sans text-[12px] text-muted">{k}</kbd>, line = <span className="mx-3 my-1 block h-px bg-line" />
   return (
     <div ref={box} className="relative">
-      <button className={many || open ? 'pill !h-8 max-w-[190px]' : 'icon !h-8 !w-8'} data-on={open || beside || undefined} aria-haspopup="menu" aria-expanded={open} aria-label={`Layouts: ${now.name}`} title={many ? 'Layouts. X flips between the last two.' : 'Layouts: try the same rooms with different furniture'} onClick={() => setOpen(!open)}><Columns2 size={16} className="flex-none" />{(many || open) && <><span className="truncate">{beside ? 'Side by side' : now.name}</span><ChevronDown size={14} className={`flex-none ${down ? '' : 'rotate-180'}`} /></>}</button>
-      {open && <div className={`glass absolute ${down ? 'top-[48px]' : 'bottom-[48px]'} left-0 z-30 w-[280px] rounded-[20px] p-2`} role="menu" aria-label="Layouts">
+      <button className={many || open ? 'pill !h-8 max-w-[190px]' : 'icon !h-8 !w-8'} data-on={open || beside || undefined} aria-haspopup="menu" aria-expanded={open} aria-label={`Layouts: ${now.name}`} title={many ? 'Layouts. X flips between the last two.' : 'Layouts: try the same rooms with different furniture'} onClick={() => setOpen(!open)}><Columns2 size={16} className="flex-none" />{(many || open) && <><span className="truncate">{beside ? 'Side by side' : now.name}</span><ChevronDown size={14} className="flex-none rotate-180" /></>}</button>
+      {open && <div className="glass absolute bottom-[48px] left-0 z-30 w-[280px] rounded-[20px] p-2" role="menu" aria-label="Layouts">
         <div className="scroll max-h-[290px]">{plan.layouts.map((l, n) => <button key={l.id} role="menuitemradio" aria-checked={l.id === now.id} className="flex h-[52px] w-full items-center gap-3 rounded-[14px] px-2 text-left hover:bg-hover aria-checked:bg-hover" style={l.id === now.id ? { boxShadow: 'inset 0 0 0 2px var(--tape)' } : undefined} onClick={() => showLayout(l.id)}><Mini l={l} dark={dark} /><span className="min-w-0 flex-1"><span className="block truncate font-medium">{l.name}</span><span className="block text-[12px] text-muted">{l.items.length} {l.items.length === 1 ? 'item' : 'items'}</span></span>{many && n < 9 && key(ALT + (n + 1))}</button>)}</div>
         {many && <>{line}
           <button role="menuitem" className={row} onClick={flipLayout}><ArrowLeftRight size={16} className="flex-none opacity-70" />Flip between the last two{key('X')}</button>

@@ -5,8 +5,8 @@ import { uid } from './model/types'
 import { dist, inside, rotate, solve } from './model/geometry'
 import type { Geo } from './model/geometry'
 import type { Gap } from './model/edit'
-import { removeWalls } from './model/edit'
-import { backToWall, findIssues, magnet, perchHeight } from './model/fit'
+import { removeWalls } from './model/joints'
+import { CEILING, backToWall, findIssues, magnet, perchHeight, STANDS } from './model/fit'
 import { below, here, removeStorey, SLAB, stairwells, storeys } from './model/storeys'
 import { chairsAt, SEAT, seatFor, seatsOf, spread } from './model/seats'
 import { isStairs } from './model/stairs'
@@ -17,14 +17,14 @@ import { isStructure, mayItem, mayOpening, mayTool, seen } from './model/modes'
 import type { Mode } from './model/modes'
 import { mend, emptyPlan, keepPlan, lastPlan, read, write } from './model/plans'
 
-export interface Prefs { unit: Unit; theme: 'dark' | 'light'; magnet: boolean; lockWalls: boolean; dims: boolean; wallT: number; autoUpdate: boolean; library: boolean; panel: 'show' | 'auto'; sort: 'type' | 'room'; mode: Mode; ghosts: boolean; space: boolean; names: boolean; joined: boolean; wallKind: 'in' | 'out' | 'yard'; seats: boolean }
-const defaults: Prefs = { unit: 'cm', theme: 'dark', magnet: true, lockWalls: false, dims: true, wallT: 11, autoUpdate: true, library: true, panel: 'show', sort: 'type', mode: 'all', ghosts: true, space: true, names: true, joined: false, wallKind: 'in', seats: true }
+export interface Prefs { unit: Unit; theme: 'dark' | 'light'; magnet: boolean; lockWalls: boolean; dims: boolean; wallT: number; autoUpdate: boolean; library: boolean; panel: 'show' | 'auto'; sort: 'type' | 'room'; mode: Mode; ghosts: boolean; space: boolean; names: boolean; joined: boolean; wallKind: 'in' | 'out' | 'yard'; seats: boolean; tall: boolean; /** how much of a split view the plan gets */ splitAt: number }
+const defaults: Prefs = { unit: 'cm', theme: 'dark', magnet: true, lockWalls: false, dims: true, wallT: 11, autoUpdate: true, library: true, panel: 'show', sort: 'type', mode: 'all', ghosts: true, space: true, names: true, joined: false, wallKind: 'in', seats: true, tall: false, splitAt: 0.5 }
 
 interface State {
   plan: Plan; geo: Geo; past: Plan[]; future: Plan[]
-  sel: Sel; tool: Tool; view: '2d' | '3d'; cam: { x: number; y: number; k: number }
+  sel: Sel; tool: Tool; view: '2d' | '3d'; /** the plan with 3D next to it */ split: boolean; cam: { x: number; y: number; k: number }
   prefs: Prefs; mine: Preset[]
-  dialog: null | 'compare' | 'list' | 'new' | 'plans' | 'custom' | 'settings' | 'keys' | 'print'; editing: Preset | null; toast: string | null
+  dialog: null | 'compare' | 'new' | 'plans' | 'custom' | 'settings' | 'keys' | 'print'; editing: Preset | null; toast: string | null
   /** furniture on its way in. held: it was clicked, so it follows the pointer until the next click. turn: how far it's been turned meanwhile. */
   carry: { preset: Preset; sx: number; sy: number; live: boolean; held?: boolean; turn?: number } | null
   /** a message being pointed at, to show on the plan */
@@ -48,6 +48,8 @@ interface State {
   /** the end of the wall a measurement in the side panel is about, while you point at it */
   end: 0 | 1 | null
   walking: boolean
+  /** walking with the mouse held: there's no cursor to click with, so nothing to click on either */
+  held: boolean
   apart: boolean
   /** the open section of the furniture list */
   section: string
@@ -98,8 +100,8 @@ export const useStore = create<State>((set, get) => {
   const step = () => [...get().past.slice(-99), get().plan]
   const plan = first ?? emptyPlan()
   return {
-    plan, geo: solve(plan), past: [], future: [], sel: null, tool: 'select', view: '2d', cam: { x: 0, y: 0, k: 1 },
-    prefs: { ...defaults, ...read('kamer:prefs', {}) }, mine: read('kamer:mine', []), dialog: first ? null : 'new', editing: null, toast: null, carry: null, hint: null, gap: null, kitchen: null, walkAt: null, ground: 'brick', focusLen: 0, peek: false, calc: false, beside: null, tour: null, end: null, walking: false, apart: false, section: 'Seating',
+    plan, geo: solve(plan), past: [], future: [], sel: null, tool: 'select', view: '2d', split: false, cam: { x: 0, y: 0, k: 1 },
+    prefs: { ...defaults, ...read('kamer:prefs', {}), panel: 'show' /* there every time you start, hidden only until next time */ }, mine: read('kamer:mine', []), dialog: first ? null : 'new', editing: null, toast: null, carry: null, hint: null, gap: null, kitchen: null, walkAt: null, ground: 'brick', focusLen: 0, peek: false, calc: false, beside: null, held: false, tour: null, end: null, walking: false, apart: false, section: 'Seating',
     set: (p) => set({ ...((p.sel || p.tool) && !p.gap ? { gap: null } : {}), ...allowed(p, get()) }),
     setPrefs: (p) => { const prefs = { ...get().prefs, ...p }; write('kamer:prefs', prefs); set({ prefs }) },
     setMine: (mine) => { write('kamer:mine', mine); set({ mine }) },
@@ -128,6 +130,8 @@ export const layoutOf = (p: Plan): Layout => p.layouts.find((l) => l.id === p.ac
 export const useItems = () => { const items = useStore((s) => layoutOf(s.plan).items), mode = useStore((s) => s.prefs.mode); return useMemo(() => seen(mode, items), [mode, items]) }
 const S = () => useStore.getState()
 const shownItems = () => { const { plan, prefs } = S(); return seen(prefs.mode, layoutOf(plan).items) }
+/** "Layout 2" is the second one already: no need for its number in front as well. */
+export const saysNumber = (name: string, n: number) => new RegExp(`(^|\\D)${n}$`).test(name.trim())
 /* Going between the layouts of the same rooms */
 let before: string | null = null
 /** Shows another layout: its name, or its number counted from 0. The view stays where it is. */
@@ -135,7 +139,7 @@ export function showLayout(to: string | number, tell = false) {
   const { plan, edit, set, say } = S(), l = typeof to === 'number' ? plan.layouts[to] : plan.layouts.find((q) => q.id === to)
   if (!l) return say(plan.layouts.length < 2 ? 'There’s only one layout so far. Copy it from the layouts button, then flip between the two.' : `There are ${plan.layouts.length} layouts.`)
   if (l.id !== plan.active) { before = plan.active; edit((p) => { p.active = l.id }, false); set({ sel: null, hint: null, kitchen: null }) }
-  if (tell) say(`${plan.layouts.indexOf(l) + 1}. ${l.name}`)
+  const n = plan.layouts.indexOf(l) + 1; if (tell) say(saysNumber(l.name, n) ? l.name : `${n}. ${l.name}`)
 }
 /** Back to the one you were on before, again and again. */
 export function flipLayout() {
@@ -165,14 +169,15 @@ export const itemFrom = (p: Preset, at: Pt): Item => ({ id: uid(), kind: p.kind,
 export function landing(p: Preset, at: Pt, turn = 0): Item {
   const { geo, prefs, plan, cam } = S(), i = itemFrom(p, at), items = layoutOf(plan).items
   i.rot = ((turn % 360) + 360) % 360
+  if (CEILING.has(i.kind)) i.z = Math.max(0, plan.wallH - i.h)
   // with its chairs round it, it's the chairs that come up against things
   const n = prefs.seats ? seatsOf(p) : 0; if (n) Object.assign(i, spread(p, seatFor(p), n))
   if (prefs.magnet) {
     if (!turn && n) Object.assign(i, backToWall(i, geo, i.d / 2) ?? {}) // pushed into a wall: chairs and all, up against it
-    else if (!turn && !isStairs(p.kind) && !['rug', 'rrug', 'person', 'round', 'chair', 'office', 'stool', 'highchair', 'umbrella'].includes(p.kind)) Object.assign(i, backToWall(i, geo, i.d / 2 + 25) ?? {})
+    else if (!turn && !isStairs(p.kind) && !['rug', 'rrug', 'person', 'round', 'chair', 'office', 'stool', 'highchair', 'umbrella', ...CEILING].includes(p.kind)) Object.assign(i, backToWall(i, geo, i.d / 2 + (p.kind === 'art' ? 150 : 25)) ?? {})
     const m = magnet(i, geo, items, 10 / cam.k); i.x = m.x; i.y = m.y
   }
-  i.w = p.w; i.d = p.d; i.z = perchHeight(i, items) ?? i.z
+  i.w = p.w; i.d = p.d; i.z = perchHeight(i, items) ?? (STANDS.has(i.kind) ? 0 : i.z)
   if (isStairs(p.kind) && !p.custom) i.h = plan.wallH + SLAB // up to the next floor
   return i
 }
@@ -202,7 +207,23 @@ export function addSomewhere(p: Preset, middle: Pt) {
   const clear = p.h <= 3 ? c : spots.find((q) => { const l = landingSet(p, q); if (l.length > 1) l.push({ ...l[0], id: 'all', kind: 'box', ...spread(p, seatFor(p), l.length - 1), group: undefined }); const ids = new Set(l.map((i) => i.id)); return (!room || l.every((i) => inside(i, room.poly))) && !findIssues([...items, ...l], geo, wells).some((n) => (ids.has(n.id) || ids.has(n.other ?? '')) && !(ids.has(n.id) && ids.has(n.other ?? ''))) })
   addItem(p, clear ?? c)
 }
-export function patchItems(ids: string[], fn: (i: Item) => Partial<Item>, step = true) { S().items((l) => l.map((i) => (ids.includes(i.id) ? { ...i, ...fn(i) } : i)), step) }
+let hadLibrary = false
+/** The plan on the left and 3D on the right. The furniture list would cover half the plan, so it steps aside until you ask for it. */
+export function setSplit(on: boolean) {
+  const { split, prefs, set, setPrefs } = S(); if (on === split) return set({ view: '2d' })
+  if (on) { hadLibrary = prefs.library; setPrefs({ library: false }) } else if (hadLibrary) setPrefs({ library: true })
+  set({ view: '2d', split: on, ...(on ? { beside: null } : {}) }); requestAnimationFrame(() => requestAnimationFrame(() => window.dispatchEvent(new Event('kamer:fit'))))
+}
+/** Drawing is done on the plan. From 3D that means both next to each other, so you can still see what you had. */
+export function toPlan() { if (S().view === '3d') { S().set({ walking: false }); setSplit(true) } }
+export function patchItems(ids: string[], fn: (i: Item) => Partial<Item>, step = true) {
+  S().items((l) => {
+    const now = l.map((i) => (ids.includes(i.id) ? { ...i, ...fn(i) } : i))
+    if (!now.some((i, n) => i.h !== l[n].h || i.z !== l[n].z)) return now
+    // made higher or lower: what stands on it goes along
+    return now.map((i, n) => { if (ids.includes(i.id) || i.z <= 0.5) return i; const was = perchHeight(l[n], l, true); return was !== null && Math.abs(was - i.z) < 1 ? { ...i, z: perchHeight(i, now, true) ?? i.z } : i })
+  }, step)
+}
 
 export function removeSelected() {
   const { sel, edit, items, set, prefs, say, plan } = S()
@@ -230,7 +251,7 @@ export function removeSelected() {
 /** Starts fitting a kitchen. With a point, along the wall nearest to it. */
 export function startKitchen(at?: Pt) {
   const { set, geo, say, prefs } = S(); if (!geo.rooms.length) return say('Draw a room first. Then pick the wall the kitchen stands against.')
-  const s = at && sideAt(geo, at, 60); set({ view: '2d', tool: 'kitchen', sel: null, carry: null, kitchen: s ? { room: s.room.key, n: s.n, want: read('kamer:kitchen', WISHES) } : null, peek: prefs.panel !== 'show' })
+  toPlan(); const s = at && sideAt(geo, at, 60); set({ view: '2d', tool: 'kitchen', sel: null, carry: null, kitchen: s ? { room: s.room.key, n: s.n, want: read('kamer:kitchen', WISHES) } : null, peek: prefs.panel !== 'show' })
 }
 export function putKitchen(fresh: Item[]) {
   const { items, set, say, kitchen } = S(); if (kitchen) write('kamer:kitchen', { ...kitchen.want, left: false, right: false })
@@ -279,5 +300,5 @@ export function withGroup(ids: string[], items: Item[]): string[] { const g = ne
 export function groupSelected() { const { sel, say } = S(); if (sel?.type !== 'item' || sel.ids.length < 2) return say('Choose two or more things to group: Shift+click them, or drag a box round them.'); const group = uid(); patchItems(sel.ids, () => ({ group })); say('Grouped. Double-click one to change it on its own.') }
 export function ungroupSelected() { const { sel } = S(); if (sel?.type === 'item') patchItems(sel.ids, () => ({ group: undefined })) }
 
-/** Where you last clicked on the plan: the room you're busy in. */
-export const lastAt: { at: Pt | null } = { at: null }
+/** at: where you last clicked on the plan, the room you're busy in. keep: the plan comes back showing what it's told to, not everything. */
+export const lastAt: { at: Pt | null; keep: boolean } = { at: null, keep: false }

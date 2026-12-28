@@ -3,11 +3,12 @@ import type { Opening, Pt } from '../model/types'
 import { uid } from '../model/types'
 import { clamp, inside, isBent, perp } from '../model/geometry'
 import { bendWall, settle } from '../model/edit'
+import { detachWall, isLoose } from '../model/joints'
 import { isUnit, UNITS, unitOf } from '../model/kitchen'
 import { canHang } from '../model/curtains'
 import { seen } from '../model/modes'
-import { backToWall, drawOrder, holds, nearestFace, putOver, putUnder, touchingItems } from '../model/fit'
-import { copySelected, cutSelected, duplicate, groupSelected, layoutOf, paste, patchItems, pasteAt, removeSelected, selectAll, startKitchen, swapSelected, turnSelected, ungroupSelected, useStore } from '../store'
+import { backToWall, drawOrder, holds, nearestFace, putOver, putUnder, stackAt, touchingItems } from '../model/fit'
+import { copySelected, cutSelected, duplicate, groupSelected, layoutOf, paste, patchItems, pasteAt, removeSelected, selectAll, startKitchen, swapSelected, turnSelected, ungroupSelected, useStore, withGroup } from '../store'
 
 export interface MenuAt { x: number; y: number; at: Pt }
 type Line = { name: string; keys?: string; bad?: boolean; off?: boolean; do: () => void } | null
@@ -37,6 +38,7 @@ function lines(at: Pt): Line[] {
       if (i.z > 0.5) out.push({ name: 'Put on the floor', do: () => patchItems([i.id], () => ({ z: 0 })) })
       if (out.length) out.push(null)
     }
+    const pile = stackAt(at, items).filter((q) => !sel.ids.includes(q.id)); if (pile.length) out.unshift(...pile.map((q) => ({ name: `Choose ${q.name}`, do: () => set({ sel: { type: 'item', ids: withGroup([q.id], items) } }) })), null)
     if (chosen.length === 1 && isUnit(i) && !i.locked) out.unshift(...UNITS.filter((q) => ['cupboard', 'sink', 'single', 'twin', 'dish', 'stove'].includes(q.id) && q.id !== unitOf(i)).map((q) => ({ name: `Change to a ${q.name.toLowerCase()}`, do: () => swapSelected(q.id) })), null)
     const all = chosen.every((q) => q.locked), grouped = chosen.some((q) => q.group)
     return [...out,
@@ -49,7 +51,7 @@ function lines(at: Pt): Line[] {
     const w = geo.byId.get(sel.ids[0]); if (!w) return []
     const n = perp(w.dir), out = Math.sign(n.x * w.out.x + n.y * w.out.y) || 1, bent = isBent(w.wall)
     return [{ name: 'Add a door here', do: () => place('door') }, { name: 'Add a window here', do: () => place('window') }, ...(build ? [] : [{ name: 'Fit a kitchen here', do: () => startKitchen(at) }]), null,
-      { name: bent ? 'Make it straight' : 'Curve this wall', do: () => { if (!locked()) edit((p) => bendWall(p, w.wall.id, bent ? 0 : out * 0.2)) } }, null, del]
+      { name: bent ? 'Make it straight' : 'Curve this wall', do: () => { if (!locked()) edit((p) => bendWall(p, w.wall.id, bent ? 0 : out * 0.2)) } }, ...(isLoose(plan, w.wall.id) ? [] : [{ name: 'Detach it', do: () => { if (!locked()) edit((p) => detachWall(p, w.wall.id)) } }]), null, del]
   }
   if (sel?.type === 'zone') return [...walk, null, { ...del, name: 'Remove this area' }]
   if (sel?.type === 'yard') return [{ name: 'Bring to the top', do: () => edit((p) => { const y = p.yard!.find((q) => q.id === sel.ids[0])!; p.yard = [...p.yard!.filter((q) => q !== y), y] }) }, { name: 'Put underneath', do: () => edit((p) => { const y = p.yard!.find((q) => q.id === sel.ids[0])!; p.yard = [y, ...p.yard!.filter((q) => q !== y)] }) }, null, del]

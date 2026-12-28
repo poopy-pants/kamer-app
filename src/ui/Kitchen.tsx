@@ -47,7 +47,7 @@ export function SwapUnit({ i }: { i: Item }) {
   return <div className="space-y-4"><div><h3 className="mb-2 font-medium">Which one</h3><div className="grid grid-cols-3 gap-1.5">{UNITS.filter((u) => like.includes(u.id)).map(T)}</div></div><div><h3 className="mb-2 font-medium">Change it to</h3><div className="grid grid-cols-3 gap-1.5">{rest.map(T)}</div><p className="mt-1.5 text-[12px] text-muted">The cupboards beside it make up the difference.</p></div></div>
 }
 const LIKE = [['sink', 'single', 'twin'], ['stove', 'wide'], ['fridge', 'double'], ['cupboard', 'drawers', 'tall'], ['dish', 'wash']]
-const UPRIGHT = new Set(['tv', 'cabinet', 'wallcab', 'shelf', 'drawers', 'washer', 'fridge', 'fridge2', 'stove', 'lamp', 'tlamp', 'piano', 'fence', 'gate', 'braai', 'drum', 'fireplace', 'pizza'])
+export const UPRIGHT = new Set(['tv', 'cabinet', 'wallcab', 'shelf', 'drawers', 'washer', 'fridge', 'fridge2', 'stove', 'lamp', 'tlamp', 'tripod', 'arc', 'dlamp', 'pendant', 'pendants', 'dome', 'chandelier', 'sconce', 'piano', 'fence', 'gate', 'braai', 'drum', 'fireplace', 'pizza'])
 /** How many chairs stand round a table. */
 export function ChairCount({ i }: { i: Item }) {
   const u = useStore((s) => s.prefs.unit), items = layoutOf(useStore((s) => s.plan)).items; if (!isTable(i) || i.locked) return null

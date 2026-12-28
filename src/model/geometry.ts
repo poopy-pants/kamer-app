@@ -142,7 +142,8 @@ export function solve(plan: Pick<Plan, 'nodes' | 'walls' | 'openings' | 'rooms'>
       const facing = Math.sign(cross(nd, no)) === -turn
       if (!facing && g > 180) return 0
       const hit = meet(add(at, out, w.t), away, facing ? add(at, no, next.w.t) : at, nd)
-      return hit ? clamp(dot(sub(hit, at), away), -4 * w.t, L) : 0
+      // two walls nearly in one line meet far away, if at all: there they just end, instead of growing a spike
+      const e = hit ? dot(sub(hit, at), away) : 0; return Math.abs(g - 180) < 25 && Math.abs(e) > Math.max(w.t, next.w.t) ? 0 : clamp(e, -4 * w.t, L)
     }
     const o0 = end(w.a, a, dir), o1 = L - end(w.b, b, { x: -dir.x, y: -dir.y })
     return {
@@ -166,7 +167,7 @@ export function solve(plan: Pick<Plan, 'nodes' | 'walls' | 'openings' | 'rooms'>
     const poly: Pt[] = [], starts: Pt[] = [], ends: Pt[] = []
     lines.forEach((l, i) => {
       const prev = lines[(i - 1 + lines.length) % lines.length]
-      const hit = meet(prev.p, prev.d, l.p, l.d)
+      const cross2 = meet(prev.p, prev.d, l.p, l.d), hit = cross2 && Math.abs(cross(prev.d, l.d)) < 0.42 && dot(prev.d, l.d) > 0 && dist(cross2, nodes.get(l.h.from)!) > 2 * Math.max(prev.h.w.t, l.h.w.t) ? null : cross2
       ends[(i - 1 + lines.length) % lines.length] = hit ?? prev.q
       starts[i] = hit ?? l.p
       if (hit) poly.push(hit)
@@ -213,7 +214,7 @@ export function solve(plan: Pick<Plan, 'nodes' | 'walls' | 'openings' | 'rooms'>
       if (s < 0 || s > v.len) continue
       const d0 = dot(sub(v.a, c), w.out), d1 = d0 + dot(v.out, w.out) * v.wall.t
       const lo = Math.min(d0, d1), hi = Math.max(d0, d1)
-      if (lo <= far + 1 && hi >= near - 1) { near = Math.min(near, lo); far = Math.max(far, hi); v.between = true; w.between = true }
+      if (lo <= far + 1 && hi >= near - 1) { near = Math.min(near, lo); far = Math.max(far, hi); if (v.wall.id !== w.wall.id && !v.wall.low && !w.wall.low) v.between = w.between = true }
     }
     openings.push({ o, w, host: w, c, near, far })
   }

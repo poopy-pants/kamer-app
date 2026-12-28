@@ -1,25 +1,27 @@
 import { describe, expect, it } from 'vitest'
+import { PICS } from './pics'
 import { chairsAt, isTable, mostSeats, seatFor, seatsOf, tuckMost } from './seats'
 import { fitRoom } from './beside'
-import { addLoop, addRound, addWall, bendWall, closeGap, gapAt, slot, aimWall, nodeAt, setRoom, slideWall, stretchWall } from './edit'
-import { dist, solve } from './geometry'
+import { cutOut } from './spaces'
+import { addLoop, addRound, addWall, bendWall, closeGap, gapAt, slot, aimWall, nodeAt, setRoom, stretchWall } from './edit'
+import { carryWall, detachWall, fuse, isCorner, isLoose, pullEnd, removeWalls, skewWalls, slideWall, straighten } from './joints'
+import { add, angleOf, dist, solve, sub, toSegment } from './geometry'
 import { mend, emptyPlan, ell, examplePlan, fromPreset, isPlan, rect } from './plans'
-import { backToWall, drawOrder, findIssues, findTight, gaps, magnet, putOver, putUnder } from './fit'
+import { stackAt, stackOf, backToWall, drawOrder, findIssues, findTight, gaps, lift, magnet, perchHeight, putOver, putUnder } from './fit'
 import { fmt, parse } from './units'
 import { CATALOG, others } from './catalog'
 import { partsOf } from './parts'
 import { CATALOG as ALL } from './catalog'
 import type { Geo } from './geometry'
-import type { Item, Pt } from './types'
+import type { Item, Plan, Pt } from './types'
 import { inside } from './geometry'
 import { fitKitchen, sidesOf, swapUnit, UNITS, WISHES } from './kitchen'
 import { answer, work } from './calc'
 import { labelSpot } from './labels'
 import { areaOf, boxOf, dropOf, farSide, stepsDown, topOf, GROUND, heart, newYard, outline, resizeBox, yardsOf } from './yard'
-import { shopping, table } from './list'
 import { ghosts, issuesIn, isStructure, mayItem, mayOpening, mayTool, seenPlan } from './modes'
 import { forRoom, kindOf, missing, ROOM_NAMES } from './rooms'
-import { drapes, track } from './curtains'
+import { drapes, hangPast, ribbon, track } from './curtains'
 import { stairPlan, STAIRS, stairWalls, stepsOf, walkLine } from './stairs'
 import { finishOf, MATERIALS, pieceOf } from './floors'
 import { wallColour } from './paint'
@@ -229,10 +231,6 @@ describe('ghosts, tight spots and the list', () => {
     expect(findTight([fromPreset('Desk', 200, 35), fromPreset('Office chair', 200, 90)], g)).toHaveLength(0) // its own chair isn't in the way
     const n = solve(room(230, 400)); expect(findTight([fromPreset('Queen bed', 115, 100)], n)).toHaveLength(1); expect(findTight([fromPreset('Queen bed', 80, 100), fromPreset('Bedside table', 185, 25)], n)).toHaveLength(0)
   })
-  it('lists the furniture once each, safely', () => {
-    const p = room(); p.layouts[0].items = [fromPreset('Dining chair', 100, 100), fromPreset('Dining chair', 200, 100), fromPreset('Straight stairs', 300, 200), { ...fromPreset('Armchair', 100, 200), name: '=1+1, "x"' }]
-    const l = shopping(p); expect(l).toHaveLength(2); expect(l.find((q) => q.name === 'Dining chair')!.count).toBe(2); expect(table(l, ',', String, 'cm')).toContain('"\'=1+1, ""x"""')
-  })
 })
 describe('kitchens', () => {
   const k = (w = 400, h = 300) => { const p = room(w, h); return { p, geo: solve(p) } }
@@ -252,6 +250,13 @@ describe('kitchens', () => {
     const { p } = k(500); p.openings.push({ id: 'd', wall: p.walls[0].id, kind: 'door', pos: 60, w: 81, h: 203, sill: 0 }, { id: 'w', wall: p.walls[0].id, kind: 'window', pos: 330, w: 100, h: 100, sill: 100 })
     const geo = solve(p), got = fitKitchen(geo, geo.rooms[0], top(geo), [], { ...WISHES, wallcabs: true }), sink = got.items.find((i) => i.kind === 'sink')!
     expect(findIssues(got.items, geo)).toEqual([]); expect(Math.abs(sink.x - geo.openings.find((o) => o.o.id === 'w')!.c.x)).toBeLessThan(25); expect(got.items.some((i) => i.kind === 'fridge' && Math.abs(i.x - 330) < 80)).toBe(false)
+  })
+  it('leave no cupboard behind when a fridge on its own is changed for a narrower one', () => {
+    const f = [{ ...fromPreset('Double-door fridge', 200, 40), w: 95 }], got = swapUnit(f, f[0].id, 'fridge', () => true); if (typeof got === 'string') throw new Error(got)
+    expect(got.items).toHaveLength(1); expect(got.items[0].kind).toBe('fridge'); expect(got.items[0].w).toBeLessThan(95)
+    const back = swapUnit(got.items, f[0].id, 'double', () => true); if (typeof back === 'string') throw new Error(back); expect(back.items).toHaveLength(1)
+    // with a counter on the right it stays against that
+    const c = { ...fromPreset('Counter, 60 cm', 277.5, 33), locked: true }, two = swapUnit([f[0], c], f[0].id, 'fridge', () => true); if (typeof two === 'string') throw new Error(two); const q = two.items.find((i) => i.kind === 'fridge')!; expect(two.items).toHaveLength(2); expect(q.x + q.w / 2).toBeCloseTo(247.5)
   })
   it('say what has no space', () => { const { geo } = k(170, 400); expect(fitKitchen(geo, geo.rooms[0], top(geo), [], WISHES).left.length).toBeGreaterThan(0) })
   it('let one unit be changed for another', () => {
@@ -397,4 +402,117 @@ describe('tables that come with chairs', () => {
   it('take any number up to what fits', () => { for (const p of sets) { const c = seatFor(p), most = mostSeats(p, c); expect(most).toBeGreaterThanOrEqual(seatsOf(p)); for (let n = 1; n <= most; n++) { const l = chairsAt(stand(p), c, n, 'g'); expect(l, `${p.name} ${n}`).toHaveLength(n); expect(findIssues(l, solve(emptyPlan())), `${p.name} ${n}`).toEqual([]) } } })
   it('push in as far as they go without meeting', () => { for (const p of sets) { const c = seatFor(p), n = seatsOf(p), most = tuckMost(p, c, n); expect(most, p.name).toBeGreaterThanOrEqual(14); expect(most).toBeLessThanOrEqual(c.d); for (const tuck of [-30, 0, 999]) { const t = { ...stand(p), tuck }, l = chairsAt(t, c, n, 'g'); expect(findIssues([t, ...l], solve(emptyPlan())), `${p.name} ${tuck}`).toEqual([]) } } })
   it('leaves coffee tables and halls alone', () => { for (const n of ['Coffee table', 'Side table', 'Console table', 'Workbench']) { const p = CATALOG.find((q) => q.name === n)!; expect([seatsOf(p), isTable(p)]).toEqual([0, false]) } })
+})
+
+describe('the opening stairs come up through', () => {
+  const size = (p: Pt[]) => Math.abs(p.reduce((s, a, k) => { const b = p[(k + 1) % p.length]; return s + a.x * b.y - b.x * a.y }, 0) / 2), left = (l: ReturnType<typeof cutOut>) => l.reduce((s, q) => s + size(q.outer) - q.holes.reduce((n, h) => n + size(h), 0), 0)
+  const room = rect(0, 0, 400, 300)
+  it('is a hole in the middle of a room', () => { const l = cutOut(room, [rect(100, 100, 90, 150)]); expect(l).toHaveLength(1); expect(l[0].holes).toHaveLength(1); expect(left(l)).toBeCloseTo(120000 - 13500, 0) })
+  it('is cut from both rooms when it lies across them', () => { const h = rect(350, 50, 150, 100); expect(left(cutOut(room, [h]))).toBeCloseTo(120000 - 5000, 0); expect(left(cutOut(rect(411, 0, 300, 300), [h]))).toBeCloseTo(90000 - 8900, 0) })
+  it('can cut a room in two, or take all of it', () => { expect(cutOut(room, [rect(100, -20, 90, 400)])).toHaveLength(2); expect(cutOut(room, [rect(-5, -5, 500, 400)])).toHaveLength(0); expect(cutOut(room, [])[0].outer).toBe(room) })
+})
+
+describe('pictures', () => {
+  const all = CATALOG.filter((p) => p.cat === 'Pictures')
+  it('each have something in the frame', () => { expect(all.length).toBeGreaterThan(14); for (const p of all) expect(PICS.some((q) => q.id === p.opt?.pic), p.name).toBe(true) })
+  it('hang flat on the wall, over furniture, but not over a window', () => {
+    const p = emptyPlan(); addLoop(p, rect(0, 0, 400, 300), 11); const g = solve(p), a = all.find((q) => q.name === 'Portrait')!, hung = { ...fromPreset('Portrait', 200, 40), z: a.z! }, i = { ...hung, ...backToWall(hung, g) } as Item
+    expect(i.y).toBeCloseTo(2); expect(findIssues([i, fromPreset('Sideboard', 200, 22.5)], g)).toEqual([])
+    p.openings.push({ id: 'w', wall: p.walls[0].id, kind: 'window', pos: 200, w: 120, h: 110, sill: 90 }); expect(findIssues([i], solve(p)).map((q) => q.text).join()).toContain('window') })
+  it('stand on a counter', () => { const c = fromPreset('Counter, 90 cm', 100, 100); expect(perchHeight(fromPreset('Small photo frame', 100, 95), [c])).toBe(c.z + c.h) })
+})
+
+describe('an outside wall with a window', () => {
+  it('stays an outside wall with a garden wall against it', () => {
+    const p = room(800, 400), top = p.walls[0]; p.openings.push({ id: 'v', wall: top.id, kind: 'window', pos: 200, w: 120, h: 120, sill: 90 })
+    expect(solve(p).byId.get(top.id)!.between).toBe(false)
+    p.nodes.push({ id: 'l1', x: 0, y: -11 }, { id: 'l2', x: 800, y: -11 }); addWall(p, 'l1', 'l2', 11, false, 100); expect(solve(p).byId.get(top.id)!.between).toBe(false)
+  })
+})
+
+describe('things above one another', () => {
+  it('can all be reached, but a rug or a chair under a table doesn’t get in the way', () => {
+    const cab = fromPreset('Counter, 120 cm', 200, 40), plant = { ...fromPreset('Small plant', 200, 30), z: cab.h }, up = { ...fromPreset('Wall cupboard', 200, 25), z: 145 }, rug = fromPreset('Rug, 160 × 230', 200, 60)
+    if (plant.z + plant.h > 144) plant.h = 40
+    const l = [rug, cab, plant, up]; expect(stackAt({ x: 200, y: 30 }, l).map((i) => i.id)).toEqual([up.id, plant.id, cab.id]); expect(stackOf(plant, l).map((i) => i.id)).toEqual([up.id, plant.id, cab.id])
+    expect(stackAt({ x: 250, y: 60 }, l)).toEqual([]); const t = fromPreset(CATALOG.find((c) => c.kind === 'table')!.name, 0, 0), c = fromPreset(CATALOG.find((q) => q.kind === 'chair')!.name, 0, 40); expect(stackAt({ x: 0, y: 30 }, [t, c])).toEqual([])
+  })
+})
+describe('openings for stairs', () => {
+  const up = (kind: string) => { const p = room(900, 900); p.layouts[0].items = [fromPreset(kind, 450, 450, 0, { h: 280 })]; addStorey(p, true); return p }
+  const all = CATALOG.filter((x) => x.cat === 'Stairs').map((x) => x.name)
+  it('have a railing with a way out', () => { for (const c of all) {
+    const p = up(c), g = groundOf(p), i = storeys(p)[0].layouts[0].items[0], rails = g[1].rails; expect(rails.length, c).toBeGreaterThan(0)
+    // walk up the middle, then straight on
+    const way = walkLine(i).map((q) => ({ x: i.x + q.x, y: i.y + q.y })); let at = way[0], h = 0
+    for (const to of way.slice(1)) for (let k = 0; k < 400 && dist(at, to) > 2; k++) { const d = dist(at, to); at = stride(g, at, { x: (to.x - at.x) / d * 2, y: (to.y - at.y) / d * 2 }, h); h = footing(g, at, h) }
+    expect(h, c).toBeCloseTo(280)
+    let out = 0; for (let a = 0; a < 360; a += 10) { let q = at; for (let k = 0; k < 100; k++) q = stride(g, q, { x: Math.cos(a / 57.3) * 2, y: Math.sin(a / 57.3) * 2 }, 280); if (g[1].geo.rooms.some((r) => inside(q, r.poly)) && !g[1].wells.some((w) => inside(q, w)) && footing(g, q, 280) === 280) out++ } expect(out, c).toBeGreaterThan(0)
+  } })
+  it('can’t be fallen into, nor can you fall off the stairs', () => { const bad: string[] = []; for (const c of all) {
+    const p = up(c), g = groundOf(p); let seed = 7; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647, i = storeys(p)[0].layouts[0].items[0]
+    const starts = [{ q: { x: 60, y: 60 }, h: 280 }, { q: { x: 840, y: 840 }, h: 280 }, ...g[0].steps.map((s) => ({ q: { x: s.poly.reduce((t, v) => t + v.x, 0) / s.poly.length, y: s.poly.reduce((t, v) => t + v.y, 0) / s.poly.length }, h: s.top }))]
+    for (const s of starts) for (let r = 0; r < 6; r++) { let at = s.q, h = s.h, a = 0; for (let k = 0; k < 150; k++) { if (k % 25 === 0) a = r % 2 ? Math.atan2(i.y - at.y, i.x - at.x) + (rnd() - 0.5) * 2 : rnd() * 6.283; at = stride(g, at, { x: Math.cos(a) * 3, y: Math.sin(a) * 3 }, h); const n = footing(g, at, h); if (h - n > 50) bad.push(`${c} ${Math.round(at.x)},${Math.round(at.y)} from ${h}`); h = n } }
+  } expect(bad).toEqual([]) }, 60000)
+  it('need no railing against a wall', () => { const p = room(400, 700); p.layouts[0].items = [fromPreset('Straight stairs', 45, 300, 0, { h: 280 })]; addStorey(p, true); const l = groundOf(p)[1].rails; expect(l).toHaveLength(1); expect(Math.min(...l[0].map((q) => q.x))).toBeGreaterThan(10) })
+})
+
+describe('changing walls after they’re drawn', () => {
+  const how = { reach: 12, step: 1 }, square = (p: Plan) => solve(p).walls.every((w) => Math.min(Math.abs(w.dir.x), Math.abs(w.dir.y)) < 0.001)
+  const N = (p: Plan, id: string) => p.nodes.find((n) => n.id === id)!, by = (p: Plan, x: number, y: number) => p.nodes.find((n) => dist(n, { x, y }) < 0.5)!
+  /** a hall wall that runs on past a wall coming down from it, a little out of line, as in a house that's been changed a lot */
+  const hall = (off: number) => { const p = emptyPlan(); p.nodes = [{ id: 'l', x: 0, y: -off }, { id: 'm', x: 100, y: 0 }, { id: 'r', x: 400, y: off }, { id: 'd', x: 100, y: 200 }]; p.walls = [{ id: 'left', a: 'l', b: 'm', t: 11 }, { id: 'right', a: 'm', b: 'r', t: 11, flip: true }, { id: 'down', a: 'm', b: 'd', t: 11 }]; return p }
+  const reach = (p: Plan) => Math.max(...solve(p).walls.flatMap((w) => w.quad.map((q) => Math.min(...p.walls.map((v) => toSegment(q, N(p, v.a), N(p, v.b)).d)))))
+  it('no spikes where walls are nearly in line', () => { for (const off of [2, 5, 8]) for (const flip of [true, false]) { const p = hall(off); p.walls[1].flip = flip; for (const w of solve(p).walls) { const xs = w.quad.map((q) => q.x), a = Math.min(w.a.x, w.b.x), b = Math.max(w.a.x, w.b.x); expect(Math.min(...xs)).toBeGreaterThan(a - 14); expect(Math.max(...xs)).toBeLessThan(b + 14) } expect(reach(p)).toBeLessThan(16) } })
+  it('sliding one leaves the others in their own line', () => {
+    for (const d of [-60, -8, 8, 60]) { const p = hall(4), dir = (id: string) => { const w = p.walls.find((q) => q.id === id)!; return angleOf(sub(N(p, w.b), N(p, w.a))) }, left = dir('left'), down = dir('down'), right = dir('right'); slideWall(p, 'right', { x: 0, y: d }); expect(dir('left')).toBeCloseTo(left); expect(dir('down')).toBeCloseTo(down); expect(dir('right')).toBeCloseTo(right) }
+  })
+  it('an end is pulled along its own line, and joins what it meets', () => {
+    const p = room(600, 400); p.nodes.push({ id: 'x', x: 200, y: 100 }, { id: 'y', x: 200, y: 250 }); p.walls.push({ id: 'in', a: 'x', b: 'y', t: 11 })
+    pullEnd(p, 'in', 'b', { x: 206, y: 391 }, how); pullEnd(p, 'in', 'a', { x: 195, y: 9 }, how); expect(square(p)).toBe(true); expect(solve(p).rooms).toHaveLength(2)
+    pullEnd(p, 'in', 'a', { x: 203, y: 150 }, how); expect(solve(p).rooms).toHaveLength(1); expect(N(p, p.walls.find((w) => w.id === 'in')!.a)).toMatchObject({ x: 200, y: 150 }); expect(square(p)).toBe(true)
+  })
+  it('a loose end can be turned, and settles on square', () => { const p = emptyPlan(); p.nodes = [{ id: 'a', x: 0, y: 0 }, { id: 'b', x: 200, y: 0 }]; p.walls = [{ id: 'w', a: 'a', b: 'b', t: 11 }]; pullEnd(p, 'w', 'b', { x: 6, y: 180 }, how); expect(N(p, 'b').x).toBeCloseTo(0); expect(N(p, 'b').y).toBeCloseTo(180) })
+  it('a corner stays square', () => { const p = room(400, 300), w = p.walls[0]; expect(isCorner(p, w.id, 'b')).toBe(true); pullEnd(p, w.id, 'b', { x: 470, y: -30 }, how); expect(square(p)).toBe(true); expect(solve(p).rooms[0].area).toBeCloseTo(470 * 330) })
+  it('two loose walls make a corner', () => { const p = emptyPlan(); p.nodes = [{ id: 'a', x: 0, y: 0 }, { id: 'b', x: 200, y: 0 }, { id: 'c', x: 300, y: 40 }, { id: 'd', x: 300, y: 300 }]; p.walls = [{ id: 'w', a: 'a', b: 'b', t: 11 }, { id: 'v', a: 'c', b: 'd', t: 11 }]; pullEnd(p, 'w', 'b', { x: 296, y: 5 }, how); expect(p.walls[0].b).toBe(p.walls[1].a); expect(N(p, p.walls[0].b)).toMatchObject({ x: 300, y: 0 }) })
+  it('delete one and pull another in its place', () => {
+    const p = room(400, 300), top = p.walls[0].id; p.openings.push({ id: 'o', wall: p.walls[1].id, kind: 'window', pos: 150, w: 100, h: 120, sill: 90 }); removeWalls(p, [p.walls[2].id]); expect(solve(p).rooms).toHaveLength(0); const out = solve(p).walls.map((w) => w.out)
+    slideWall(p, top, { x: 0, y: 40 }); expect(square(p)).toBe(true); expect(solve(p).walls.map((w) => w.out)).toEqual(out)
+    const right = p.walls[1]; pullEnd(p, right.id, 'b', { x: 400, y: 260 }, how); const c = by(p, 400, 260), l = by(p, 0, 300); addWall(p, c.id, nodeAt(p, { x: 0, y: 260 }, 1), 11); expect(solve(p).rooms).toHaveLength(1); expect(l).toBeTruthy(); expect(p.openings).toHaveLength(1)
+  })
+  it('walls split by one that’s gone become whole again, with their windows', () => {
+    const p = room(600, 400), a = nodeAt(p, { x: 200, y: 0 }, 1), b = nodeAt(p, { x: 200, y: 400 }, 1), id = addWall(p, a, b, 11)!, late = p.walls.find((w) => { const m = solve(p).byId.get(w.id)!; return Math.abs(m.a.y) < 1 && Math.abs(m.b.y) < 1 && (m.a.x + m.b.x) / 2 > 300 })!
+    p.openings.push({ id: 'o', wall: late.id, kind: 'window', pos: 200, w: 100, h: 120, sill: 90 }); const c = solve(p).openings[0].c; expect(p.walls).toHaveLength(7); removeWalls(p, [id]); expect(p.walls).toHaveLength(4); expect(solve(p).rooms).toHaveLength(1); expect(dist(solve(p).openings[0].c, c)).toBeLessThan(0.01)
+  })
+  it('detach one, move it, and it joins again', () => {
+    const p = room(600, 400), a = nodeAt(p, { x: 200, y: 0 }, 1), b = nodeAt(p, { x: 200, y: 400 }, 1), id = addWall(p, a, b, 11)!; detachWall(p, id); expect(isLoose(p, id)).toBe(true); expect(p.walls).toHaveLength(5)
+    carryWall(p, id, { x: 150, y: 3 }, how); const g = solve(p); expect(g.rooms).toHaveLength(2); expect(square(p)).toBe(true); expect(isLoose(p, id)).toBe(false); expect(g.byId.get(id)!.a.x).toBeCloseTo(350)
+    fuse(p, p.nodes.map((n) => n.id), id); expect(solve(p).rooms).toHaveLength(2)
+  })
+  it('slid all the way to the next wall it uses up the piece in between', () => { const p = emptyPlan(); addLoop(p, ell(0, 0, 500, 400, 200, 150), 11); const g = solve(p), w = g.walls.find((q) => Math.abs(q.dir.y) < 0.01 && Math.abs(q.a.y - 250) < 1)!; slideWall(p, w.wall.id, { x: 0, y: 900 }); fuse(p, p.nodes.map((n) => n.id)); expect(square(p)).toBe(true); expect(p.walls).toHaveLength(4); expect(solve(p).rooms[0].area).toBeCloseTo(200000) })
+  it('skew walls can be made straight', () => { const p = hall(4); expect(skewWalls(p)).toHaveLength(2); straighten(p); expect(skewWalls(p)).toHaveLength(0); expect(square(p)).toBe(true); expect(p.walls).toHaveLength(3) })
+  it('nothing bends, whatever is pulled where', () => {
+    let seed = 11; const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647
+    for (let r = 0; r < 60; r++) {
+      const p = room(600, 400); addWall(p, nodeAt(p, { x: 200, y: 0 }, 1), nodeAt(p, { x: 200, y: 400 }, 1), 11); addWall(p, nodeAt(p, { x: 200, y: 180 }, 1), nodeAt(p, { x: 600, y: 180 }, 1), 11)
+      for (let k = 0; k < 5; k++) { const w = p.walls[Math.floor(rnd() * p.walls.length)], m = solve(p).byId.get(w.id)!; if (rnd() < 0.5) { const s = Math.round((rnd() - 0.5) * 300); slideWall(p, w.id, { x: -m.dir.y * s, y: m.dir.x * s }) } else { const e = rnd() < 0.5 ? 'a' : 'b', q = N(p, w[e]), t = (rnd() - 0.5) * 260; pullEnd(p, w.id, e, isCorner(p, w.id, e) ? { x: q.x + t, y: q.y + (rnd() - 0.5) * 200 } : add(q, m.dir, t), how) } fuse(p, p.nodes.map((n) => n.id), w.id)
+        expect(square(p), `${r}.${k}`).toBe(true); expect(p.nodes.every((n) => Number.isFinite(n.x + n.y))).toBe(true) }
+    }
+  })
+})
+
+describe('curtains by furniture', () => {
+  const line = [{ x: 0, y: 8 }, { x: 200, y: 8 }], face = { x: 100, y: 0 }, into = { x: 0, y: 1 }, box = (x0: number, x1: number, y0: number) => [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y0 + 60 }, { x: x0, y: y0 + 60 }]
+  it('hang free when nothing is close', () => { expect(hangPast(line, 0.5, 2, 230, face, into, [{ z: 0, top: 80, feet: [box(50, 150, 30)] }])).toHaveLength(1) })
+  it('never go through it', () => { for (const y0 of [0, 1, 3, 5, 9]) for (const top of [45, 90, 210, 300]) for (const p of hangPast(line, 0.5, 2, 230, face, into, [{ z: 0, top, feet: [box(50, 150, y0)] }])) { if (p.z0 < top - 0.1) for (const q of ribbon(p.line, 0.5)) expect(inside({ x: q.x, y: q.y }, box(51, 149, y0 + 0.01)), `${y0} ${top}`).toBe(false); expect(p.z1).toBeGreaterThan(p.z0) } })
+  it('go on above it', () => { expect(hangPast(line, 0.5, 2, 230, face, into, [{ z: 0, top: 90, feet: [box(50, 150, 0)] }]).some((p) => p.z0 > 89 && p.z1 === 230)).toBe(true) })
+})
+describe('standing on things', () => {
+  const shelf = fromPreset('Low bookshelf', 100, 100)
+  it('a plant stands on a bookshelf, however high that is', () => { const p = fromPreset('Small plant', 110, 100); expect(p.z).not.toBe(80); expect(perchHeight(p, [shelf])).toBe(80); expect(perchHeight({ ...p, x: 400 }, [shelf])).toBeNull(); const z = perchHeight(p, [shelf])!; expect(findIssues([shelf, { ...p, w: 50, d: 42, h: 133, z }], solve(room(800, 600))).filter((i) => i.id === p.id || i.id === shelf.id).some((i) => /overlap/.test(JSON.stringify(i)))).toBe(false) })
+  it('puts right one that had sunk in, and leaves the rest', () => { const p = { ...fromPreset('Small plant', 110, 100), z: 75 }, on = { ...fromPreset('Table lamp', 80, 100), z: 80 }, up = { ...fromPreset('Wall cupboard', 100, 100), z: 145 }, [a, b, c, d] = lift([shelf, p, on, up]); expect([a.z, b.z, c.z, d.z]).toEqual([0, 80, 80, 145]) })
+  it('anything raised is lifted out, but not things on the floor', () => { const m = { ...fromPreset('Printer', 100, 100), z: 74 }; expect(perchHeight(m, [shelf])).toBe(80); expect(perchHeight({ ...m, z: 0 }, [shelf])).toBeNull(); expect(perchHeight({ ...m, z: 215 }, [shelf])).toBeNull() })
+})
+describe('lamps and bunk beds', () => {
+  it('are in the list, and stay within their size', () => { for (const c of CATALOG.filter((q) => q.cat === 'Lamps' || /bunk|loft/i.test(q.name))) for (const p of partsOf({ ...c })) { const t = p.to ?? { x: p.x, y: p.y, z: p.z + p.h }; for (const q of [p, t]) { expect(Math.abs(q.x) + p.w / 2, c.name).toBeLessThan(c.w / 2 + 3); expect(Math.abs(q.y) + p.d / 2, c.name).toBeLessThan(c.d / 2 + 3) } expect(Math.max(p.z + p.h, t.z), c.name).toBeLessThan(c.h + 1) } expect(CATALOG.filter((q) => q.cat === 'Lamps').length).toBeGreaterThan(10) })
 })

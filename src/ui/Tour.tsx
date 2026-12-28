@@ -12,7 +12,7 @@ export const TOUR: Step[] = [
   { title: 'Change anything', text: 'Whatever you pick shows its settings here: sizes, colours, and others like it to swap it for.', at: 'aside[aria-label=Details]' },
   { title: 'Rooms by name', text: 'Click a room’s name for its floor and wall colours. Double-click the name to change it.', at: '[data-name]' },
   { title: 'Floors and layouts', text: 'Add another floor of the house with +. The button beside it keeps different layouts of the same room. X flips between them and Y puts them side by side.', at: '[data-guide=floors]' },
-  { title: 'See it in 3D', text: 'Look at it from above, or walk through it with the arrow keys.', at: '[data-guide=views] button:nth-child(2)' },
+  { title: 'See it in 3D', text: 'Look at it from above, or walk through it: the mouse looks around, the arrow keys move.', at: '[data-guide=views] button:nth-child(3)' },
   { title: 'Your plans', text: 'Kamer saves as you go. In this menu you’ll find your other plans, ways to save and print, and this tutorial.', at: '[data-guide=plan]' },
 ]
 export const startTour = () => useStore.getState().set({ tour: 0, dialog: null })
@@ -40,7 +40,7 @@ export function Tour() {
   useEffect(() => {
     if (!on) return
     const s = useStore.getState(), { library, panel, mode, names } = s.prefs, view = s.view
-    set({ view: '2d', tool: 'select', sel: null, carry: null }); setPrefs({ library: true, panel: 'show', mode: 'all', names: true })
+    set({ view: '2d', split: false, tool: 'select', sel: null, carry: null }); setPrefs({ library: true, panel: 'show', mode: 'all', names: true })
     return () => { write('kamer:toured', 1); setPrefs({ library, panel, mode, names }); set({ view }) }
   }, [on])
   const step = n === null ? null : TOUR[n], last = n === TOUR.length - 1

@@ -8,20 +8,23 @@ import { mayItem } from '../model/modes'
 import { forRoom, kindOf, ROOM_NAMES } from '../model/rooms'
 import { addSomewhere, layoutOf, startKitchen, useStore } from '../store'
 import { places, seatFor, seatsOf, spread } from '../model/seats'
-import { Shape } from '../canvas/Drawing'
+import { isPicture } from '../model/pics'
+import { Front, Shape } from '../canvas/Drawing'
 import { Switch } from './bits'
 
+/** Lamps look like something from the front, and like a circle from above. */
+const LAMPS = new Set(['lamp', 'tlamp', 'tripod', 'arc', 'dlamp', 'pendant', 'pendants', 'dome', 'chandelier', 'sconce'])
 const Card = memo(function Card({ p }: { p: Preset }) {
   const unit = useStore((s) => s.prefs.unit), n = useStore((s) => (s.prefs.seats ? seatsOf(p) : 0)), seat = n ? seatFor(p) : null, all = seat ? spread(p, seat, n) : p, m = Math.max(all.w, all.d) * 1.08
   const { set } = useStore.getState(), held = useStore((s) => !!s.carry?.held && s.carry.preset.id === p.id)
   return (
     <div className="group relative">
       <button className="flex w-full flex-col rounded-[14px] p-1.5 text-left hover:bg-hover" aria-pressed={held} style={{ touchAction: 'none', boxShadow: held ? 'inset 0 0 0 2px var(--tape)' : undefined }}
-        onPointerDown={(e) => { (document.activeElement as HTMLElement | null)?.blur?.(); if (e.button === 0) { e.preventDefault(); set({ sel: null, carry: held ? null : { preset: p, sx: e.clientX, sy: e.clientY, live: false } }) } }}
+        onPointerDown={(e) => { (document.activeElement as HTMLElement | null)?.blur?.(); if (e.button === 0) { e.preventDefault(); set({ sel: null, carry: { preset: p, sx: e.clientX, sy: e.clientY, live: false } }) } }}
         onKeyDown={(e) => { if (e.key === 'Enter') addSomewhere(p, { x: 0, y: 0 }) }}>
-        <span className="mb-1.5 grid aspect-[4/3] w-full place-items-center overflow-hidden rounded-[10px] p-2" style={{ background: 'var(--thumb)' }}><svg viewBox={`${-m / 2} ${-m / 2} ${m} ${m}`} className="h-full w-full" aria-hidden><g strokeWidth={m / 150}>{seat && places(p, seat, n).map((q, k) => <g key={k} transform={`translate(${q.x} ${q.y}) rotate(${q.rot})`}><Shape i={seat} /></g>)}<Shape i={{ ...p, ...p.opt }} /></g></svg></span>
+        <span className="relative mb-1.5 grid aspect-[4/3] w-full place-items-center overflow-hidden rounded-[10px] p-2" style={{ background: 'var(--thumb)' }}>{isPicture(p.kind) || LAMPS.has(p.kind) ? <span className="absolute inset-2"><Front i={{ ...p, ...p.opt }} /></span> : <svg viewBox={`${-m / 2} ${-m / 2} ${m} ${m}`} className="h-full w-full" aria-hidden><g strokeWidth={m / 150}>{seat && places(p, seat, n).map((q, k) => <g key={k} transform={`translate(${q.x} ${q.y}) rotate(${q.rot})`}><Shape i={seat} /></g>)}<Shape i={{ ...p, ...p.opt }} /></g></svg>}</span>
         <span className="line-clamp-2 text-[12px] font-medium leading-tight">{p.name}</span>
-        <span className="mt-0.5 text-[11px] tabular-nums text-muted">{fmt(p.w, unit, false)} × {fmt(p.d, unit)}</span>
+        <span className="mt-0.5 text-[11px] tabular-nums text-muted">{fmt(p.w, unit, false)} × {fmt(isPicture(p.kind) ? p.h : p.d, unit)}</span>
       </button>
       {p.custom && <button className="icon absolute right-2 top-2 !h-7 !w-7 bg-panel" aria-label={`Change ${p.name}`} onClick={() => set({ dialog: 'custom', editing: p })}><Pencil size={13} /></button>}
     </div>

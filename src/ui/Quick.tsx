@@ -1,10 +1,11 @@
 import type { ReactNode } from 'react'
-import { AppWindow, ArrowUpToLine, Blinds, Copy, DoorOpen, FlipHorizontal2, FlipVertical2, Footprints, Group, Pencil, RotateCw, Spline, SquareSplitHorizontal, Trash2 } from 'lucide-react'
+import { AppWindow, ArrowUpToLine, Blinds, Copy, DoorOpen, FlipHorizontal2, Unlink2, FlipVertical2, Footprints, Group, Pencil, RotateCw, Spline, SquareSplitHorizontal, Trash2 } from 'lucide-react'
 import type { Item, Opening, Pt } from '../model/types'
 import { uid } from '../model/types'
 import { isBent, perp } from '../model/geometry'
 import type { WallGeo } from '../model/geometry'
 import { bendWall, settle, slot } from '../model/edit'
+import { detachWall, isLoose } from '../model/joints'
 import { backToWall } from '../model/fit'
 import { canHang } from '../model/curtains'
 import { ELL } from '../model/parts'
@@ -16,7 +17,7 @@ const S = 16
 
 /** The few things you'd most want to do with what's chosen, right beside it. */
 export function Quick({ items, opening: o, wall: w, room, rename }: { items: Item[]; opening?: Opening; wall?: WallGeo; room?: Pt; rename?: () => void }) {
-  const { edit, set, geo, prefs, say } = useStore.getState(), furnish = prefs.mode === 'furnish'
+  const { edit, set, geo, plan, prefs, say } = useStore.getState(), furnish = prefs.mode === 'furnish'
   const bin = <B label="Delete" bad onClick={removeSelected}><Trash2 size={S} /></B>
   if (items.length) {
     const i = items[0], one = items.length === 1, ids = items.map((q) => q.id); if (items.every((q) => q.locked)) return null
@@ -41,7 +42,7 @@ export function Quick({ items, opening: o, wall: w, room, rename }: { items: Ite
   if (w && !furnish) {
     const put = (kind: 'door' | 'window') => () => edit((p) => { const n: Opening = { id: uid(), wall: w.wall.id, kind, pos: w.total / 2, w: Math.min(kind === 'door' ? 81 : 120, w.total), h: kind === 'door' ? 203 : 120, sill: kind === 'door' ? 0 : 90 }, at = slot(p, n, w.wall.id, w.total / 2); if (at === null) return say('There’s no space left on this wall.'); p.openings.push({ ...n, pos: at }) })
     const n = perp(w.dir), side = Math.sign(n.x * w.out.x + n.y * w.out.y) || 1
-    return <><B label="Add a door" onClick={put('door')}><DoorOpen size={S} /></B><B label="Add a window" onClick={put('window')}><AppWindow size={S} /></B>{!prefs.lockWalls && <B label={isBent(w.wall) ? 'Make it straight' : 'Curve it'} onClick={() => edit((p) => bendWall(p, w.wall.id, isBent(w.wall) ? 0 : side * 0.2))}><Spline size={S} /></B>}{bin}</>
+    return <><B label="Add a door" onClick={put('door')}><DoorOpen size={S} /></B><B label="Add a window" onClick={put('window')}><AppWindow size={S} /></B>{!prefs.lockWalls && <B label={isBent(w.wall) ? 'Make it straight' : 'Curve it'} onClick={() => edit((p) => bendWall(p, w.wall.id, isBent(w.wall) ? 0 : side * 0.2))}><Spline size={S} /></B>}{!prefs.lockWalls && !isLoose(plan, w.wall.id) && <B label="Detach it, to move it anywhere" onClick={() => { edit((p) => detachWall(p, w.wall.id)); say('It’s loose now. Drag it where you want it, and it joins what it touches.') }}><Unlink2 size={S} /></B>}{bin}</>
   }
   if (room) return <>{rename && <B label="Rename" onClick={rename}><Pencil size={S} /></B>}<B label="Walk in from here" onClick={() => set({ walkAt: room, view: '3d' })}><Footprints size={S} /></B></>
   return null

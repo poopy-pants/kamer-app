@@ -1,6 +1,6 @@
 import ClipperLib from '../vendor/clipper.js'
 import type { Pt } from './types'
-import { add, cross, dist, dot, sub, unit } from './geometry'
+import { add, cross, dist, dot, inside, sub, unit } from './geometry'
 import type { RoomEdge, WallGeo } from './geometry'
 
 const S = 1000, GROW = 0.4 // worked out in hundredths of a millimetre
@@ -9,6 +9,17 @@ const sum = (p: Pt[]) => p.reduce((s, a, k) => { const b = p[(k + 1) % p.length]
 function tidy(p: Pt[]): Pt[] {
   const a = p.filter((q, k) => dist(q, p[(k + 1) % p.length]) > 0.05)
   return a.filter((q, k) => { const u = unit(sub(q, a[(k - 1 + a.length) % a.length])), v = unit(sub(a[(k + 1) % a.length], q)); return Math.abs(u.x * v.y - u.y * v.x) > 0.0015 || u.x * v.x + u.y * v.y < 0 })
+}
+/** What's left of a floor or a ceiling with openings cut out of it, also where an opening goes past its edge into the next room. */
+export function cutOut(poly: Pt[], holes: Pt[][]): { outer: Pt[]; holes: Pt[][] }[] {
+  if (!holes.length) return [{ outer: poly, holes: [] }]
+  const c = new ClipperLib.Clipper(), out: { X: number; Y: number }[][] = [], N = ClipperLib.PolyFillType.pftNonZero
+  const put = (p: Pt[], type: number) => { const q = p.map((v) => ({ X: Math.round(v.x * S), Y: Math.round(v.y * S) })); if (!ClipperLib.Clipper.Orientation(q)) q.reverse(); c.AddPath(q, type, true) }
+  put(poly, ClipperLib.PolyType.ptSubject); for (const h of holes) put(h, ClipperLib.PolyType.ptClip)
+  c.Execute(ClipperLib.ClipType.ctDifference, out, N, N)
+  const all = out.map((p) => ({ solid: ClipperLib.Clipper.Orientation(p), pts: p.map((v) => ({ x: v.X / S, y: v.Y / S })) })), parts = all.filter((p) => p.solid).map((p) => ({ outer: p.pts, holes: [] as Pt[][] }))
+  for (const h of all) if (!h.solid) (parts.find((p) => h.pts.some((v) => inside(v, p.outer))) ?? parts[0])?.holes.push(h.pts)
+  return parts
 }
 export interface Space { poly: Pt[]; edges: RoomEdge[] }
 

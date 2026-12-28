@@ -38,6 +38,8 @@ export interface Item extends Pt {
   steps?: number; open?: boolean; rail?: 'left' | 'right' | 'both'
   /** a wall up to the ceiling along the stairs */
   wall?: 'left' | 'right' | 'both'
+  /** a picture: what's in the frame */
+  pic?: string
 }
 /** A piece of ground outside: a driveway, a lawn. Its corners in order; round: how much they're rounded off; kerb: the colour of its edging. */
 export interface Yard extends FloorLook { id: string; name: string; pts: Pt[]; round?: number; kerb?: string
@@ -66,7 +68,7 @@ export interface Plan {
   /** which floor the walls above belong to, and the floors not in view: see storeys.ts */
   floor?: { id: string; level: number; name: string }; others?: Storey[]
 }
-export interface Preset { id: string; kind: string; name: string; w: number; d: number; h: number; z?: number; color: string; cat: string; tags?: string; custom?: boolean; opt?: Pick<Item, 'flip' | 'steps' | 'open' | 'rail' | 'wall'> }
+export interface Preset { id: string; kind: string; name: string; w: number; d: number; h: number; z?: number; color: string; cat: string; tags?: string; custom?: boolean; opt?: Pick<Item, 'flip' | 'steps' | 'open' | 'rail' | 'wall' | 'pic'> }
 export type Tool = 'select' | 'wall' | 'room' | 'door' | 'window' | 'tape' | 'scale' | 'yard' | 'zone' | 'kitchen'
 export type Unit = 'cm' | 'm' | 'mm' | 'ft'
 export type Sel = { type: 'item' | 'wall' | 'opening' | 'room' | 'trace' | 'storey' | 'yard' | 'zone'; ids: string[] } | null

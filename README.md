@@ -15,8 +15,9 @@ New here? Kamer shows you round the first time. You can see that again under **T
 - **Rooms to your exact sizes.** Drag out a rectangle, start from an L or a round room, or draw wall by wall: type a length, press Tab, type the angle, press Enter. Sizes are measured inside the room, the way you'd hold a tape measure.
 - **Rooms snap together.** Start anywhere on a wall that's there and the new room lines up with it and shares it.
 - **Inside, outer and boundary walls,** each with its own thickness. Two clicks draw one, it can end anywhere, and it can be curved.
+- **Walls you can change later.** Pull an end and it runs on until it meets another wall. Slide a wall, and what it's joined to stays straight. Detach one to move it somewhere else, and straighten the ones that ended up slightly skew.
 - **Doors and windows** of every sort, on curved walls too, with curtains and blinds that open as far as you like.
-- **Up to four floors.** The one below shows faintly while you draw, and stairs cut their own opening. Stairs come in seven styles, with railings or walls, and Kamer works out the steps.
+- **Up to four floors.** The one below shows faintly while you draw, and stairs cut their own opening, with a railing around it. Stairs come in seven styles, with railings or walls, and Kamer works out the steps.
 - **Trace a photo.** Lay a photo of a floor plan under your drawing, drag along one wall you know the length of, and draw over it.
 - **Sixteen kinds of floor:** planks, herringbone, tiles, marble, carpet and more, in any colour. Parts of an open room can have their own name and floor.
 - **Outside.** Lawns, driveways, paving, flower beds, pools, and a patio with steps down to the garden. Each has a name on the plan, so call it Front garden or Braai area if you like.
@@ -25,6 +26,7 @@ New here? Kamer shows you round the first time. You can see that again under **T
 
 - **About 200 pieces of furniture** at everyday sizes, South African bed sizes included. Change any size, colour or name, swap one for another like it, or make your own.
 - **Tables come with their chairs,** as one group. Choose how many, and slide them in under the table when space is tight.
+- **Pictures.** Portraits, landscapes and prints that hang on the walls, and small ones to stand on a counter or a shelf. Change the picture, the size and the frame.
 - **Kitchens.** Pick a wall and Kamer fills it exactly, round the corners too. Click any unit to change it for a sink, a stove, a dishwasher and so on. The button is under Kitchen in the furniture list.
 - **Furniture by room.** Name a room, in English or Afrikaans, and Kamer suggests what goes in it.
 - **Layouts.** Try the same rooms with different furniture, flip between two of them, or see up to four side by side, on the plan or in 3D.
@@ -32,9 +34,10 @@ New here? Kamer shows you round the first time. You can see that again under **T
 
 ### See it and share it
 
-- **3D.** Look from above, or walk through the house at eye height, up the stairs too.
+- **Split view.** The plan and 3D next to each other: change something on one side and see it on the other. Choose a picture to look straight at it.
+- **Change things in 3D.** Click furniture to choose it, drag it to move it, pull the yellow dots to resize it, and turn it by the round arrow. Shift keeps its proportions. The furniture list and the side panel are there too, so you can put things straight into the room.
+- **3D.** Look from above, with the front walls lowered and the inside ones waist-high or full height, or walk through the house at eye height, up the stairs too: the mouse looks around, the arrow keys or W A S D move, and Esc takes you out again.
 - **Print to scale.** Save a PDF at 1:50, 1:100 and so on, for A4, A3 or A2. Or save a picture (PNG) or a drawing (SVG).
-- **Furniture list** with sizes, by room, to copy or save for a spreadsheet.
 
 ### Handy
 
@@ -65,8 +68,8 @@ Press `?` in Kamer for the full list, undo and copy included.
 | --- | --- |
 | **Tools** | `V` select · `R` room · `W` walls · `D` door · `N` window · `S` stairs · `K` kitchen · `G` outside · `A` name part of a room · `T` measure · `P` trace a photo · `C` calculator |
 | **Furniture** | `Q` / `E` turn 90° · `[` / `]` turn 15° · `B` back against the wall · arrows move 1 cm (Shift: 10 cm) · Alt+drag makes a copy · Backspace deletes |
-| **Layouts** | `X` flip between the last two · `Y` side by side · `⌥1` to `⌥9` pick one (Alt on Windows and Linux) |
-| **View** | `3` plan or 3D · `0` show everything · `H` names and sizes · `F` furniture list · `I` side panel · Page Up / Down change floor |
+| **Layouts** | `X` flip between the last two · `Y` side by side · `⌥1` to `⌥9` pick one (Alt on Windows and Linux; while walking, just the number) |
+| **View** | `3` plan or 3D · `4` both · `Z` look at what's chosen in 3D · `0` show everything · `H` names and sizes · `F` furniture list · `I` side panel · Page Up / Down change floor |
 | **Snapping** | `M` magnet · `L` lock walls · hold Alt while drawing, or Shift while moving, to ignore snapping |
 
 ## For developers

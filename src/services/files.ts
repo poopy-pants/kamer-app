@@ -23,7 +23,7 @@ const host = (window as { claude?: { use?: (n: string) => Promise<unknown> } }).
 export const canSave = () => isDesktop || window.top === window || !!downloads
 void host?.use?.('downloads').then((d) => { downloads = d as Downloads | null; useStore.setState({}) }).catch(() => {})
 
-export async function save(data: string | Uint8Array, name: string, ext: string, kind: string): Promise<boolean> {
+export async function save(data: string | Uint8Array, name: string, ext: string, kind: string): Promise<string | boolean> {
   const file = `${name.replace(/[^\p{L}\p{N} _-]/gu, '').trim() || 'Plan'}.${ext}`
   if (isDesktop) {
     const { save: ask } = await import('@tauri-apps/plugin-dialog'), fs = await import('@tauri-apps/plugin-fs')
@@ -31,7 +31,7 @@ export async function save(data: string | Uint8Array, name: string, ext: string,
     if (!p) return false
     if (!p.toLowerCase().endsWith('.' + ext)) p += '.' + ext
     if (typeof data === 'string') await fs.writeTextFile(p, data); else await fs.writeFile(p, data)
-    return true
+    return p
   }
   if (downloads) { await downloads.save({ filename: file, data: new Blob([data as BlobPart], { type: ext === 'png' ? 'image/png' : ext === 'svg' ? 'image/svg+xml' : ext === 'csv' ? 'text/csv' : 'application/json' }) }); return true }
   const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([data as BlobPart])); a.download = file; a.click()
@@ -48,7 +48,25 @@ function pickFile(accept: string, then: (f: File) => void) {
   document.body.appendChild(i); i.click()
 }
 
-export const savePlanFile = () => tell(async () => { flush(); const { plan } = useStore.getState(), images: Record<string, string> = {}; for (const s of storeys(plan)) if (s.trace) { const u = await getImage(s.trace.img); if (u) images[s.trace.img] = u } return (await save(JSON.stringify({ ...plan, images }, null, 1), plan.name, 'kamer', 'Kamer plan')) ? 'Saved' : null })
+/* Which file each plan was last saved to or opened from, so saving again goes to the same one. */
+const KEPT = 'kamer:files'
+const kept = (): Record<string, string> => { try { return (JSON.parse(localStorage.getItem(KEPT) ?? '{}') as Record<string, string> | null) ?? {} } catch { return {} } }
+/** A file belongs to one plan at a time, so an older copy of it can't write over it. */
+function keepFile(plan: string, path: string) { try { localStorage.setItem(KEPT, JSON.stringify({ ...Object.fromEntries(Object.entries(kept()).filter(([, p]) => p !== path)), [plan]: path })) } catch { /* it asks again next time */ } }
+const nameOf = (path: string) => path.split(/[\\/]/).pop() ?? path
+
+/** Saves to the file this plan already has. It only asks where the first time, when that file is gone, or for a new one. */
+export const savePlanFile = (as = false) => tell(async () => {
+  flush(); const { plan } = useStore.getState(), images: Record<string, string> = {}; for (const s of storeys(plan)) if (s.trace) { const u = await getImage(s.trace.img); if (u) images[s.trace.img] = u } 
+  const text = JSON.stringify({ ...plan, images }, null, 1), file = kept()[plan.id]
+  if (isDesktop && file && !as) {
+    const fs = await import('@tauri-apps/plugin-fs'), there = await fs.readTextFile(file).then(() => true, () => false)
+    if (there) { await fs.writeTextFile(file, text); return `Saved to ${nameOf(file)}` }
+  }
+  const to = await save(text, plan.name, 'kamer', 'Kamer plan'); if (!to) return null
+  if (typeof to === 'string') { keepFile(plan.id, to); return `Saved to ${nameOf(to)}` }
+  return 'Saved'
+})
 export function openText(text: string) {
   let p: unknown
   try { p = JSON.parse(text) } catch { throw new Error('this isn’t a Kamer plan') }
@@ -58,7 +76,7 @@ export function openText(text: string) {
   // the same plan again is a copy, so it can't write over the one kept here
   useStore.getState().load({ ...rest, id: uid() } as typeof p)
 }
-export const openPath = (path: string) => tell(async () => { const { readTextFile } = await import('@tauri-apps/plugin-fs'); openText(await readTextFile(path)); return null })
+export const openPath = (path: string) => tell(async () => { const { readTextFile } = await import('@tauri-apps/plugin-fs'); openText(await readTextFile(path)); keepFile(useStore.getState().plan.id, path); return null })
 export const openPlanFile = () => tell(async () => {
   if (isDesktop) { const { open } = await import('@tauri-apps/plugin-dialog'); const p = await open({ multiple: false, filters: [{ name: 'Kamer plan', extensions: ['kamer'] }] }); if (typeof p === 'string') await openPath(p); return null }
   pickFile('.kamer,application/json', (f) => void tell(async () => { openText(await f.text()); return null })); return null
@@ -90,6 +108,7 @@ export function planSvg(): { svg: string; w: number; h: number } | null {
 }
 export const exportPng = () => tell(async () => {
   const { plan, view } = useStore.getState(), name = [plan.name, ...(plan.others?.length ? [plan.floor!.name] : []), layoutOf(plan).name].join(' - ')
+  if (view === '3d' && useStore.getState().sel) { useStore.getState().set({ sel: null }); await new Promise((r) => setTimeout(r, 120)) } // without the outline
   let c = view === '3d' ? document.querySelector<HTMLCanvasElement>('canvas[data-three]') : null
   if (!c) {
     const d = planSvg(); if (!d) return 'There’s nothing to export yet.'

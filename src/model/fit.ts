@@ -1,6 +1,6 @@
 /** Will it fit? Overlaps, blocked doors, gaps, and the magnet. */
 import type { Item, Pt } from './types'
-import { add, clamp, cross, dist, dot, fromAngle, perp, rotate, sub, unit } from './geometry'
+import { inside, add, clamp, cross, dist, dot, fromAngle, gapOf, perp, rotate, sub, unit } from './geometry'
 import type { Geo, OpeningGeo, WallGeo } from './geometry'
 import { armOf, ELL, ROUND } from './parts'
 import { isStairs, stairPieces } from './stairs'
@@ -9,8 +9,12 @@ import { isStairs, stairPieces } from './stairs'
 const OVERHEAD = new Set(['umbrella', 'tree', 'pergola'])
 const FLAT = 3, SEATS = new Set(['chair', 'office', 'stool', 'bench']), OVERSEAT = new Set(['table', 'round', 'glass', 'desk', 'ldesk', 'counter'])
 /** Things that go on top of other things. */
-export const PERCH = new Set(['tv', 'tlamp'])
-const HOLDS = new Set(['table', 'round', 'glass', 'desk', 'ldesk', 'cabinet', 'drawers', 'counter', 'shelf', 'box', 'lbox', 'cdrawer', 'udish', 'uwash'])
+export const PERCH = new Set(['tv', 'tlamp', 'dlamp', 'photo', 'plant'])
+/** Stands on the floor when there's nothing under it. A TV can hang on the wall. */
+export const STANDS = new Set(['tlamp', 'dlamp', 'photo', 'plant'])
+/** Hangs from the ceiling, however high that is. */
+export const CEILING = new Set(['pendant', 'pendants', 'dome', 'chandelier'])
+const HOLDS = new Set(['table', 'round', 'glass', 'desk', 'ldesk', 'cabinet', 'drawers', 'counter', 'shelf', 'box', 'lbox', 'cdrawer', 'udish', 'uwash', 'piano', 'fireplace'])
 
 const layerOf = (i: Item) => i.z + (SEATS.has(i.kind) ? Math.min(i.h, 50) : i.h) // a chair counts to its seat, so it tucks under a table
 /** Furniture from the bottom up, keeping to what's been said about what goes under what. */
@@ -101,7 +105,8 @@ export function findIssues(items: Item[], geo: Geo, wells: Pt[][] = [], size = (
     const into = Math.max(0, ...geo.walls.map((w) => deep(f, [w.quad])))
     if (into > 0.6) out.push({ id: i.id, ...words`${i.name} goes ${size(Math.ceil(into))} into a wall` })
     if (!isStairs(i.kind) && i.z < 100 && wells.length && deep(f, wells) > 1) out.push({ id: i.id, ...words`${i.name} is over the stairs` })
-    if (i.z < 200 && swings.some((s) => i.z < s.g.o.h && deep(f, [s.poly]) > 1)) out.push({ id: i.id, ...words`${i.name} is in the way of a door` })
+    if (i.kind === 'art') { const q = geo.openings.find((g) => i.z < g.o.sill + g.o.h && i.z + i.h > g.o.sill && deep(f, [gapOf(g, g.o.w, 6)]) > 1); if (q) out.push({ id: i.id, ...words`${i.name} hangs over a ${q.o.kind === 'window' ? 'window' : 'door'}` }) }
+    else if (i.z < 200 && swings.some((s) => i.z < s.g.o.h && deep(f, [s.poly]) > 1)) out.push({ id: i.id, ...words`${i.name} is in the way of a door` })
   })
   return out
 }
@@ -186,17 +191,20 @@ export function backToWall(i: Item, geo: Geo, within = Infinity): Partial<Item> 
   const at = add(f.at, f.n, i.d / 2)
   return { rot: ((rot % 360) + 360) % 360, x: at.x, y: at.y }
 }
-/** A lamp or TV put over a table stands on it. */
+/** A lamp, plant or TV put over a table stands on it. Anything else that's off the floor is only lifted when it would be inside it. */
 export function perchHeight(i: Item, items: Item[], any = false): number | null {
-  if (!any && !PERCH.has(i.kind)) return null
   const under = items.filter((j) => j.id !== i.id && HOLDS.has(j.kind) && j.h < 130 && footprint(j).some((p) => overlap(p, [{ x: i.x - 1, y: i.y - 1 }, { x: i.x + 1, y: i.y - 1 }, { x: i.x + 1, y: i.y + 1 }, { x: i.x - 1, y: i.y + 1 }]) > 0))
-  return under.length ? Math.max(...under.map((j) => j.z + j.h)) : null
+  if (!under.length) return null
+  const top = Math.max(...under.map((j) => j.z + j.h))
+  return any || PERCH.has(i.kind) || (i.z > 0.5 && i.kind !== 'art' && i.kind !== 'curtain' && under.some((j) => i.z > j.z && i.z < j.z + j.h - 0.05)) ? top : null
 }
+/** Puts right what's sunk into the thing it stands on, as in plans from before Kamer looked out for that. */
+export const lift = (items: Item[]): Item[] => items.map((i) => { if (i.z <= 0.5) return i; const top = perchHeight(i, items, true); return top !== null && i.kind !== 'art' && i.kind !== 'curtain' && i.z < top - 0.05 && items.some((j) => j !== i && Math.abs(j.z + j.h - top) < 0.01 && i.z > j.z) ? { ...i, z: top } : i })
 
 /** The clear space something needs in front to be used in comfort, in cm. */
 const FRONT: Record<string, [need: number, why: string]> = { fridge: [75, 'to open the door'], fridge2: [60, 'to open the doors'], stove: [75, 'to cook'], washer: [75, 'to open the door'], sink: [65, 'to stand'], sink1: [65, 'to stand'], sink2: [65, 'to stand'], counter: [65, 'to work'], cdrawer: [75, 'to open the drawers'], udish: [75, 'to open the door'], uwash: [75, 'to open the door'], cabinet: [60, 'to open it'], drawers: [60, 'to open the drawers'], shelf: [40, 'to reach it'], desk: [60, 'to sit'], toilet: [50, 'to sit'], basin: [50, 'to stand'], bath: [50, 'to get in'], piano: [60, 'to sit'] }
 /** Things that are moved or stepped around, so they don't count as being in the way. */
-const SMALL = new Set([...SEATS, 'pouf', 'plant', 'lamp', 'tlamp', 'cyl', 'curtain', 'person', 'tv', 'wallflat'])
+const SMALL = new Set([...SEATS, 'pouf', 'plant', 'lamp', 'tlamp', 'dlamp', 'tripod', 'arc', 'sconce', ...CEILING, 'cyl', 'curtain', 'person', 'tv', 'wallflat', 'art', 'photo'])
 const bedside = (i: Item) => i.kind === 'drawers' && i.w < 60
 /** The floor beside or in front of something, this deep. */
 export function space(i: Item, side: Side, deep: number): Pt[] {
@@ -218,4 +226,17 @@ export function findTight(items: Item[], geo: Geo, size = (cm: number) => `${cm}
     if (d < need[0] - 0.5) out.push({ id: i.id, ...ending(words`${i.name} has ${size(Math.floor(d))} in front. You need about ${size(need[0])}`, ` ${need[1]}.`), zone: [space(i, 'front', need[0])], need: size(need[0]) })
   }
   return out
+}
+
+/** Is one of these completely above the other, with neither inside it? */
+const clear = (a: Item, b: Item) => a.z >= b.z + b.h - 1 || b.z >= a.z + a.h - 1
+/** Things above one another at one spot, the top one first: a wall cupboard, what's on the counter, the counter. Empty when there's only one. */
+export function stackAt(p: Pt, items: Item[]): Item[] {
+  const at = drawOrder(items).reverse().filter((i) => footprint(i).some((f) => inside(p, f)))
+  const l = at.filter((i) => at.some((j) => j !== i && clear(i, j))); return l.length > 1 ? l : []
+}
+/** What stands above and below this, with itself, from the top down. */
+export function stackOf(i: Item, items: Item[]): Item[] {
+  const mine = footprint(i), l = items.filter((j) => j !== i && j.h > FLAT && clear(i, j) && footprint(j).some((f) => mine.some((g) => overlap(f, g) > 2)))
+  return l.length && i.h > FLAT ? [...l, i].sort((a, b) => b.z - a.z || b.h - a.h) : []
 }

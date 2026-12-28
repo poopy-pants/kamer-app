@@ -4,7 +4,7 @@ import { addStorey, duplicateStorey, goTo, here, MOST, moveStorey, storeys } fro
 import { removeSelected, useStore } from '../store'
 
 /** Which floor of the house you're on. The tab you're on has a menu: its arrow, or a right-click. */
-export function Floors({ down }: { down?: boolean }) {
+export function Floors() {
   const plan = useStore((s) => s.plan), sel = useStore((s) => s.sel), fixed = useStore((s) => s.prefs.mode === 'furnish'), { edit, set, say } = useStore.getState()
   const [menu, setMenu] = useState<null | 'add' | 'floor'>(null), [naming, setNaming] = useState(false), box = useRef<HTMLDivElement>(null)
   const all = storeys(plan), now = here(plan), full = all.length >= MOST, i = all.findIndex((s) => s.id === now.id)
@@ -23,13 +23,13 @@ export function Floors({ down }: { down?: boolean }) {
             onClick={() => { const again = s.id === now.id; go(s.id); setMenu(again && !fixed && menu !== 'floor' ? 'floor' : null) }} onDoubleClick={() => { if (!fixed) { setMenu(null); setNaming(true) } }} onContextMenu={(e) => { e.preventDefault(); go(s.id); if (!fixed) setMenu('floor') }}>{s.level === 0 ? 'G' : s.level}</button>)}
         {!fixed && <button className="icon !h-8 !w-8" title="Add a floor" aria-label="Floors menu" aria-haspopup="menu" onClick={() => setMenu(menu === 'add' ? null : 'add')}><Plus size={16} /></button>}
       </div>
-      {menu === 'add' && <div className={`glass absolute ${down ? 'top-[48px]' : 'bottom-[48px]'} left-0 z-30 w-[260px] rounded-[20px] p-2`}>
+      {menu === 'add' && <div className="glass absolute bottom-[48px] left-0 z-30 w-[260px] rounded-[20px] p-2">
         {full ? <p className="px-3 py-2 text-muted">{MOST} floors is the most a plan can have.</p> : <>
           {all[all.length - 1].walls.length > 0 && <Row icon={Copy} name="Add a floor with the same walls" onClick={() => more(true)} />}
           <Row icon={ArrowUp} name="Add an empty floor above" onClick={() => more(false)} />
         </>}
       </div>}
-      {menu === 'floor' && <div className={`glass absolute ${down ? 'top-[48px]' : 'bottom-[48px]'} left-0 z-30 w-[250px] rounded-[20px] p-2`}>
+      {menu === 'floor' && <div className="glass absolute bottom-[48px] left-0 z-30 w-[250px] rounded-[20px] p-2">
         <p className="px-3 pb-1.5 pt-1 font-semibold">{now.name}</p>
         <Row icon={Pencil} name="Rename" onClick={() => setNaming(true)} />
         <Row icon={CopyPlus} name="Duplicate, with furniture" off={full} onClick={() => { edit(duplicateStorey); set({ sel: { type: 'storey', ids: [here(useStore.getState().plan).id] } }) }} />

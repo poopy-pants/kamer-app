@@ -52,11 +52,16 @@ export function swapUnit(items: Item[], id: string, to: string, free: (i: Item, 
     return { items: out, id: i.id }
   }
   if (Math.abs(over) < 0.5) return put(lw, rw)
+  // a cupboard fills what's left where there was one, or in the middle of a row. Something standing on its own just gets narrower
+  const next = (left: boolean) => items.some((q) => q !== i && isUnit(q) && Math.abs(((q.rot - i.rot + 540) % 360) - 180) < 0.5 && Math.abs(dot(q, n) - q.d / 2 - back) < 12 && Math.abs(left ? dot(q, t) + q.w / 2 - s0 : dot(q, t) - q.w / 2 - s0 - i.w) < 1.5)
+  const a = next(true), b = next(false), fill = PLAIN.has(i.kind) || (a && b)
+  const narrower = () => ({ items: items.map((q) => (q === i ? { ...place(u, b ? s0 + over : s0, w), id: i.id } : q)), id: i.id })
+  if (over > 0 && !fill && (over >= EDGE || (!L && !R))) return narrower()
   if (over >= EDGE) return put(lw, rw, over)
   // the neighbours grow into what's left, or give some up
   const spare = lw + rw + over, fine = (x: number, was: number) => (was ? (x >= EDGE && x <= 150) || Math.abs(x) < 0.01 : Math.abs(x) < 0.01)
   for (const [l, r] of [[lw, spare - lw], [spare - rw, rw], [spare / 2, spare / 2], [EDGE, spare - EDGE], [spare - EDGE, EDGE], [0, spare], [spare, 0]]) if (fine(l, lw) && fine(r, rw)) return put(l, r)
-  if (over > 0) return put(lw, rw, over)
+  if (over > 0) return fill ? put(lw, rw, over) : narrower()
   // no cupboards to take it from: into the open floor on either side
   for (const from of [s0, s0 + over]) { const q = place(u, from, w); if (free(q, [i.id])) return { items: items.map((x) => (x === i ? { ...q, id: i.id } : x)), id: i.id } }
   return `A ${u.name.toLowerCase()} needs ${-Math.round(over)} cm more than there is. Make some space beside it first.`

@@ -5,7 +5,8 @@ import type { FloorLook, Item, Unit, Yard, Zone } from '../model/types'
 import { add, dot, gapOf, inside, sub, unit } from '../model/geometry'
 import type { Geo, OpeningGeo, RoomEdge } from '../model/geometry'
 import { footprint, leaves, overlap } from '../model/fit'
-import { grips, mix, partsOf } from '../model/parts'
+import { picOf } from '../model/pics'
+import { ELL, grips, mix, partsOf, ROUND } from '../model/parts'
 import { isStairs, walkLine } from '../model/stairs'
 import { fmt, fmtArea } from '../model/units'
 import { hex, PLASTER, wallColour } from '../model/paint'
@@ -16,6 +17,8 @@ import type { Look } from './look'
 
 export const path = (p: { x: number; y: number }[]) => p.map((q, i) => `${i ? 'L' : 'M'}${q.x.toFixed(2)} ${q.y.toFixed(2)}`).join('') + 'Z'
 
+/** Made of rods that show on the plan. */
+const THIN = new Set(['arc', 'tripod', 'dlamp', 'pendants', 'chandelier', 'sconce', 'bunk', 'bunkw', 'loft'])
 /** An item from above: its parts, lowest first. */
 export const Shape = memo(function Shape({ i }: { i: Pick<Item, 'kind' | 'w' | 'd' | 'h' | 'color' | 'flip' | 'steps' | 'open' | 'rail' | 'wall'> & { rot?: number } }) {
   const parts = partsOf(i).sort((a, b) => a.z + a.h - (b.z + b.h))
@@ -25,15 +28,20 @@ export const Shape = memo(function Shape({ i }: { i: Pick<Item, 'kind' | 'w' | '
     if (p.mark) return <text key={k} x={p.x} y={p.y} textAnchor="middle" dominantBaseline="central" fontSize={Math.min(17, i.w * 0.28)} fontWeight={600} fill={p.c} transform={i.rot && i.rot > 90.5 && i.rot < 269.5 ? 'rotate(180)' : undefined} fontFamily="-apple-system, 'Segoe UI', Inter, system-ui, sans-serif">{p.mark}</text>
     const s = { fill: p.c, stroke: mix(p.c, '#000000', 0.38), strokeWidth: 0.9, fillOpacity: p.glass ? 0.45 : 1 }
     if (p.s === 'poly') return <path key={k} d={path(p.pts!)} {...s} />
-    if (p.s === 'bar') return p.r > 2 && p.r < 5 ? <line key={k} x1={p.x} y1={p.y} x2={p.to!.x} y2={p.to!.y} stroke={p.c} strokeWidth={5} strokeLinecap="round" /> : null
+    if (p.s === 'bar') return THIN.has(i.kind) ? <line key={k} x1={p.x} y1={p.y} x2={p.to!.x} y2={p.to!.y} stroke={p.c} strokeWidth={Math.max(2, p.r * 2)} strokeLinecap="round" /> : p.r > 2 && p.r < 5 ? <line key={k} x1={p.x} y1={p.y} x2={p.to!.x} y2={p.to!.y} stroke={p.c} strokeWidth={5} strokeLinecap="round" /> : null
     return p.s === 'box' ? <rect key={k} x={p.x - p.w / 2} y={p.y - p.d / 2} width={p.w} height={p.d} rx={Math.min(p.r, p.w / 2, p.d / 2)} {...s} />
       : <ellipse key={k} cx={p.x} cy={p.y} rx={p.w / 2} ry={p.d / 2} {...s} />
   })}{way && <Up way={way} />}</>
 })
+/** What's in a frame. */
+export function Picture({ id, x = 0, y = 0, w, h }: { id: string; x?: number; y?: number; w: number; h: number }) {
+  const p = picOf(id)
+  return <svg x={x} y={y} width={w} height={h} viewBox={`0 0 ${p.w} ${p.h}`} preserveAspectRatio="xMidYMid slice"><rect width={p.w} height={p.h} fill={p.base} />{p.ink.map((q, k) => <path key={k} d={q.d} fill={q.fill ?? 'none'} stroke={q.line ?? 'none'} strokeWidth={q.w} strokeLinecap="round" strokeLinejoin="round" />)}</svg>
+}
 /** Something seen from the front, standing on the floor. */
-export function Front({ i }: { i: Pick<Item, 'kind' | 'w' | 'd' | 'h' | 'color'> }) {
-  const parts = partsOf(i).filter((p) => !p.mark && p.s !== 'bar' && p.s !== 'poly').sort((a, b) => a.y + a.d / 2 - (b.y + b.d / 2)), top = Math.max(i.h, ...parts.map((p) => p.z + p.h))
-  return <svg viewBox={`${-i.w / 2 - 3} ${-top - 3} ${i.w + 6} ${top + 6}`} className="h-full w-full" aria-hidden>{parts.map((p, k) => <rect key={k} x={p.x - p.w / 2} y={-p.z - p.h} width={p.w} height={p.h} rx={Math.min(p.r, p.w / 2, p.h / 2)} fill={p.c} stroke={mix(p.c, '#000000', 0.35)} strokeWidth={0.9} />)}</svg>
+export function Front({ i }: { i: Pick<Item, 'kind' | 'w' | 'd' | 'h' | 'color' | 'pic'> }) {
+  const parts = partsOf(i).filter((p) => !p.mark && p.s !== 'poly').sort((a, b) => a.y + a.d / 2 - (b.y + b.d / 2)), top = Math.max(i.h, ...parts.map((p) => p.z + p.h))
+  return <svg viewBox={`${-i.w / 2 - 3} ${-top - 3} ${i.w + 6} ${top + 6}`} className="h-full w-full" aria-hidden>{parts.map((p, k) => p.s === 'bar' ? <line key={k} x1={p.x} y1={-p.z} x2={p.to!.x} y2={-p.to!.z} stroke={p.c} strokeWidth={Math.max(1.4, p.r * 2)} strokeLinecap="round" /> : p.pic ? <Picture key={k} id={p.pic} x={p.x - p.w / 2} y={-p.z - p.h} w={p.w} h={p.h} /> : <rect key={k} x={p.x - p.w / 2} y={-p.z - p.h} width={p.w} height={p.h} rx={Math.min(p.r, p.w / 2, p.h / 2)} fill={p.c} stroke={mix(p.c, '#000000', 0.35)} strokeWidth={0.9} />)}</svg>
 }
 /** The ground outside, under everything else. */
 export const Yards = memo(function Yards({ list, k, picked, at = 'y', drop = 0 }: { list: Yard[]; k: number; picked?: string; at?: string; drop?: number }) {
@@ -49,11 +57,16 @@ function Up({ way }: { way: { x: number; y: number }[] }) {
   const a = way[way.length - 1], u = unit(sub(a, way[way.length - 2])), v = { x: -u.y, y: u.x }, L = add(add(a, u, -14), v, 9), R = add(add(a, u, -14), v, -9)
   return <g fill="none" stroke="#23262c" strokeWidth={3} strokeLinecap="round" strokeLinejoin="round"><path d={`M${way.map((p) => `${p.x} ${p.y}`).join('L')}`} /><path d={`M${L.x} ${L.y}L${a.x} ${a.y}L${R.x} ${R.y}`} /><circle cx={way[0].x} cy={way[0].y} r={4} fill="#23262c" /></g>
 }
+const odd = (i: Item) => ELL.has(i.kind) || ROUND.has(i.kind) || isStairs(i.kind)
 export const ItemShape = memo(function ItemShape({ i, bad, look }: { i: Item; bad?: boolean; look: Look }) {
   return (
-    <g data-item={i.id} transform={`translate(${i.x} ${i.y}) rotate(${i.rot})`} opacity={i.z >= 130 ? 0.6 : i.kind === 'tree' ? 0.82 : 1}>
+    <g data-item={i.id} transform={`translate(${i.x} ${i.y}) rotate(${i.rot})`} opacity={i.z >= 130 && i.kind !== 'art' ? 0.6 : i.kind === 'tree' ? 0.82 : 1}>
       <Shape i={i} />
-      <rect x={-i.w / 2} y={-i.d / 2} width={i.w} height={i.d} fill={bad ? look.bad : 'transparent'} fillOpacity={bad ? 0.24 : 0} stroke={bad ? look.bad : 'none'} strokeWidth={2} strokeDasharray={i.z >= 130 ? '6 4' : undefined} rx={2} vectorEffect="non-scaling-stroke" />
+      {/* thin things, still easy to get hold of */}
+      {i.kind === 'art' && <rect x={-i.w / 2} y={-i.d / 2} width={i.w} height={16} fill="transparent" />}
+      {/* only where it really is: the open corner of an L belongs to whatever stands in it */}
+      {odd(i) && footprint({ ...i, x: 0, y: 0, rot: 0 }).map((f, n) => <path key={n} d={path(f)} fill="transparent" />)}
+      <rect pointerEvents={odd(i) ? 'none' : undefined} x={-i.w / 2} y={-i.d / 2} width={i.w} height={i.d} fill={bad ? look.bad : 'transparent'} fillOpacity={bad ? 0.24 : 0} stroke={bad ? look.bad : 'none'} strokeWidth={2} strokeDasharray={i.z >= 130 && i.kind !== 'art' ? '6 4' : undefined} rx={2} vectorEffect="non-scaling-stroke" />
     </g>
   )
 })

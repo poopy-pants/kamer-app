@@ -1,3 +1,5 @@
+import { Looks } from './Looks'
+import { UPRIGHT } from './Kitchen'
 import { useMemo, useState } from 'react'
 import { Trash2 } from 'lucide-react'
 import type { Preset, Unit } from '../model/types'
@@ -5,12 +7,12 @@ import { uid } from '../model/types'
 import { addLoop, addRound, setRoom } from '../model/edit'
 import { solve } from '../model/geometry'
 import { dropPlan, ell, emptyPlan, examplePlan, listPlans, rect } from '../model/plans'
-import { LOOKS, SWATCHES } from '../model/catalog'
+import { CATALOG, LOOKS, SWATCHES } from '../model/catalog'
 import { isStairs, STAIRS } from '../model/stairs'
 import { fmt, fmtArea } from '../model/units'
-import { shopping, table } from '../model/list'
 import { addSomewhere, setMode, useStore } from '../store'
-import { path, Shape } from '../canvas/Drawing'
+import { isPicture } from '../model/pics'
+import { Front, path, Shape } from '../canvas/Drawing'
 import { canSave, isDesktop, save, tell } from '../services/files'
 import { seenPlan } from '../model/modes'
 import { fits, page, PAPER, pdf, printable, SCALES } from '../services/print'
@@ -67,6 +69,11 @@ function Plans() {
   )
 }
 
+/** What one kind of thing looks like, at an ordinary size. */
+function Sample({ kind, color }: { kind: string; color: string }) {
+  const c = CATALOG.find((q) => q.kind === kind), i = { kind, color, w: c?.w ?? 100, d: c?.d ?? 60, h: c?.h ?? 75, ...c?.opt }, m = Math.max(i.w, i.d) * 1.08
+  return UPRIGHT.has(kind) || isPicture(kind) ? <Front i={i} /> : <svg viewBox={`${-m / 2} ${-m / 2} ${m} ${m}`} className="h-full w-full" aria-hidden><Shape i={i} /></svg>
+}
 function Custom() {
   const { editing, mine } = useStore(), { setMine } = useStore.getState()
   const [p, setP] = useState<Preset>(editing ?? { id: uid(), cat: 'My furniture', custom: true, kind: 'box', name: '', w: 100, d: 50, h: 75, z: 0, color: SWATCHES[2] })
@@ -78,10 +85,11 @@ function Custom() {
         <div className="space-y-3">
           <label className="block"><span className="lab">Name</span><input className="field" autoFocus value={p.name} maxLength={60} placeholder="Ouma’s sideboard" onChange={(e) => up({ name: e.target.value })} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') keep(true) }} /></label>
           <div className="flex gap-2"><Size label="Width" value={p.w} min={1} max={2000} onSet={(w) => up({ w })} /><Size label="Depth" value={p.d} min={1} max={2000} onSet={(d) => up({ d })} /><Size label="Height" value={p.h} min={0.5} max={600} onSet={(h) => up({ h })} /></div>
-          <div className="flex gap-2"><label className="min-w-0 flex-1"><span className="lab">Looks like</span><select className="field" value={p.kind} onChange={(e) => up({ kind: e.target.value })}>{(isStairs(p.kind) ? STAIRS.map((s) => [s.kind, s.name]) : LOOKS).map(([k, n]) => <option key={k} value={k}>{n}</option>)}</select></label><div className="w-[104px]"><Size label="Off the floor" value={p.z ?? 0} max={500} onSet={(z) => up({ z })} /></div></div>
+          <div className="-mx-1 max-h-[218px] overflow-y-auto px-1"><Looks label="Looks like" cols={5} value={p.kind} onSet={(kind) => up({ kind })} list={(isStairs(p.kind) ? STAIRS.map((s): [string, string] => [s.kind, s.name]) : LOOKS).map(([k, name]) => ({ id: k, name, pic: <Sample kind={k} color={p.color} /> }))} /></div>
+          <div className="flex gap-2"><div className="w-[104px]"><Size label="Off the floor" value={p.z ?? 0} max={500} onSet={(z) => up({ z })} /></div></div>
           <div><span className="lab">Colour</span><div className="flex flex-wrap gap-2">{SWATCHES.map((c) => <button key={c} className="sw" data-on={c === p.color} style={{ background: c }} aria-label={`Colour ${c}`} onClick={() => up({ color: c })} />)}<input type="color" aria-label="Any colour" value={p.color} onChange={(e) => up({ color: e.target.value })} /></div></div>
         </div>
-        <div className="grid place-items-center rounded-[16px] p-4" style={{ background: 'var(--thumb)' }}><svg viewBox={`${-m / 2} ${-m / 2} ${m} ${m}`} className="aspect-square w-full"><Shape i={{ ...p, ...p.opt }} /></svg></div>
+        <div className="grid place-items-center rounded-[16px] p-4" style={{ background: 'var(--thumb)' }}>{isPicture(p.kind) ? <Front i={{ ...p, ...p.opt }} /> : <svg viewBox={`${-m / 2} ${-m / 2} ${m} ${m}`} className="aspect-square w-full"><Shape i={{ ...p, ...p.opt }} /></svg>}</div>
       </div>
       <div className="mt-6 flex justify-between gap-2">{editing ? <button className="btn bad" onClick={() => { setMine(mine.filter((x) => x.id !== p.id)); close() }}>Delete</button> : <button className="btn" onClick={() => keep(false)}>Only keep in My furniture</button>}<button className="btn main" onClick={() => keep(!editing)}>{editing ? 'Save changes' : 'Add to the room'}</button></div>
     </Dialog>
@@ -90,25 +98,11 @@ function Custom() {
 
 const CMD = /Mac/.test(navigator.userAgent) ? '⌘' : 'Ctrl+'
 const KEYS: [string, [string, string][]][] = [
-  ['Everyday', [[`${CMD}Z`, 'Undo'], [`⇧${CMD}Z`, 'Redo'], [`${CMD}C`, 'Copy'], [`${CMD}X`, 'Cut'], [`${CMD}V`, 'Paste'], [`${CMD}D`, 'Duplicate'], [`${CMD}A`, 'Choose all furniture'], [`${CMD}G`, 'Group (with Shift: ungroup)'], ['Backspace', 'Delete what’s chosen'], ['Esc', 'Let go of everything'], [`${CMD}S`, 'Save to a file'], [`${CMD}O`, 'Open a file'], [`${CMD}N`, 'New plan'], [`${CMD}P`, 'Print or save as PDF']]],
+  ['Everyday', [[`${CMD}Z`, 'Undo'], [`⇧${CMD}Z`, 'Redo'], [`${CMD}C`, 'Copy'], [`${CMD}X`, 'Cut'], [`${CMD}V`, 'Paste'], [`${CMD}D`, 'Duplicate'], [`${CMD}A`, 'Choose all furniture'], [`${CMD}G`, 'Group (with Shift: ungroup)'], ['Backspace', 'Delete what’s chosen'], ['Esc', 'Let go of everything'], [`${CMD}S`, 'Save'], [`⇧${CMD}S`, 'Save as a new file'], [`${CMD}O`, 'Open a file'], [`${CMD}N`, 'New plan'], [`${CMD}P`, 'Print or save as PDF']]],
   ['Tools', [['V', 'Select'], ['R', 'Rectangular room'], ['W', 'Draw walls'], ['D', 'Door'], ['N', 'Window'], ['T', 'Measure'], ['P', 'Trace a photo'], ['S', 'Stairs'], ['G', 'Driveways, lawns and paving'], ['K', 'Fit a kitchen'], ['A', 'Name a part of a room'], ['C', 'Calculator'], ['Shift while drawing', 'Straight or 45°'], ['Alt while drawing', 'Ignore snapping'], ['Esc', 'Put the tool down']]],
   ['Furniture', [['Click, then click', 'Pick it up, put it down'], ['Shift + click', 'Put down more of the same'], ['Alt + drag', 'Drag out a copy'], ['Right-click', 'More options'], ['Q / E', 'Turn 90°'], ['[ / ]', 'Turn 15°'], ['Shift while resizing', 'Keep the proportions'], ['Double-click', 'One item in a group'], ['Shift while turning', '15° steps'], ['Shift while moving', 'Ignore snapping'], ['Arrows', 'Move 1 cm (Shift: 10 cm)'], ['B', 'Back against the wall']]],
-  ['View', [[`${CMD}1`, 'Everything'], [`${CMD}2`, 'Structure only'], [`${CMD}3`, 'Furniture only'], ['F', 'Furniture list'], ['H', 'Hide names and sizes'], ['I', 'Side panel'], ['3', 'Plan or 3D'], ['0', 'Show everything'], ['Space + drag', 'Move around'], [`${CMD}scroll`, 'Zoom'], ['Page up / down', 'Floor above or below'], [`${/Mac/.test(navigator.userAgent) ? '⌥' : 'Alt+'}1 to 9`, 'Show that layout'], ['X', 'Flip between the last two layouts'], ['Y', 'Layouts side by side'], ['M', 'Magnet'], ['L', 'Lock walls'], ['?', 'This list']]],
+  ['View', [[`${CMD}1`, 'Everything'], [`${CMD}2`, 'Structure only'], [`${CMD}3`, 'Furniture only'], ['F', 'Furniture list'], ['H', 'Hide names and sizes'], ['I', 'Side panel'], ['3', 'Plan or 3D'], ['4', 'Plan and 3D next to each other'], ['Z', 'Look at what’s chosen, in 3D'], ['0', 'Show everything'], ['Space + drag', 'Move around'], [`${CMD}scroll`, 'Zoom'], ['Page up / down', 'Floor above or below'], [`${/Mac/.test(navigator.userAgent) ? '⌥' : 'Alt+'}1 to 9`, 'Show that layout. While walking, just the number'], ['X', 'Flip between the last two layouts'], ['Y', 'Layouts side by side'], ['M', 'Magnet'], ['L', 'Lock walls'], ['?', 'This list']]],
 ]
-function List() {
-  const plan = useStore((s) => s.plan), u = useStore((s) => s.prefs.unit), lines = useMemo(() => shopping(plan), [plan]), size = (n: number) => fmt(n, u, false), n = lines.reduce((s, l) => s + l.count, 0)
-  const copy = () => tell(async () => { await navigator.clipboard.writeText(table(lines, '\t', size, u)); return 'Copied. Paste it into a spreadsheet.' })
-  const file = () => tell(async () => ((await save('\ufeff' + table(lines, ',', size, u), `${plan.name} furniture`, 'csv', 'Spreadsheet (CSV)')) ? 'List saved' : null))
-  return (
-    <Dialog title="Furniture list" wide onClose={close}>
-      {!lines.length ? <p className="text-soft">There’s no furniture in this plan yet.</p> : <>
-        <p className="mb-3 text-soft">{n} {n === 1 ? 'thing' : 'things'} in this layout{(plan.others?.length ?? 0) > 0 ? ', on every floor' : ''}. Sizes are width × depth × height.</p>
-        <div className="scroll max-h-[48vh] rounded-[14px] bg-hover px-3"><table className="w-full text-left"><thead className="text-[12px] text-muted"><tr><th className="py-2 font-normal">Item</th><th className="py-2 font-normal">Size</th><th className="py-2 font-normal">Room</th></tr></thead><tbody>{lines.map((l, k) => <tr key={k} className="border-t border-line"><td className="py-2 pr-3"><span className="mr-2 inline-block h-3 w-3 rounded-full align-[-1px]" style={{ background: l.color, boxShadow: 'inset 0 0 0 1px rgb(var(--shade) / .25)' }} />{l.count > 1 && <b className="mr-1 font-semibold">{l.count} ×</b>}{l.name}</td><td className="py-2 pr-3 tabular-nums text-soft">{[l.w, ...(l.d ? [l.d] : [])].map(size).join(' × ')} × {fmt(l.h, u)}</td><td className="py-2 text-soft">{l.room}</td></tr>)}</tbody></table></div>
-        <div className="mt-5 flex justify-end gap-2"><button className="btn" onClick={() => void copy()}>Copy for a spreadsheet</button>{canSave() && <button className="btn main" onClick={() => void file()}>Save as CSV</button>}</div>
-      </>}
-    </Dialog>
-  )
-}
 function Keys() {
   return <Dialog title="Keyboard shortcuts" wide onClose={close}><div className="columns-2 gap-8">{KEYS.map(([name, list]) => <section key={name} className="mb-5 break-inside-avoid"><h3 className="mb-2 font-medium">{name}</h3><dl className="space-y-1.5">{list.map(([k, t]) => <div key={k} className="flex items-center justify-between gap-3"><dt className="text-soft">{t}</dt><dd><kbd>{k}</kbd></dd></div>)}</dl></section>)}</div></Dialog>
 }
@@ -152,4 +146,4 @@ function Prefs() {
     </Dialog>
   )
 }
-export function Dialogs() { const d = useStore((s) => s.dialog); return d === 'new' ? <NewPlan /> : d === 'plans' ? <Plans /> : d === 'custom' ? <Custom /> : d === 'settings' ? <Prefs /> : d === 'print' ? <Print /> : d === 'keys' ? <Keys /> : d === 'list' ? <List /> : d === 'compare' ? <Compare close={close} /> : null }
+export function Dialogs() { const d = useStore((s) => s.dialog); return d === 'new' ? <NewPlan /> : d === 'plans' ? <Plans /> : d === 'custom' ? <Custom /> : d === 'settings' ? <Prefs /> : d === 'print' ? <Print /> : d === 'keys' ? <Keys /> : d === 'compare' ? <Compare close={close} /> : null }

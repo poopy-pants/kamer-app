@@ -1,3 +1,4 @@
+import { picOf } from './pics'
 import type { Pt } from './types'
 import { isStairs, stairPlan, stairWalls } from './stairs'
 import { folds, ribbon } from './curtains'
@@ -7,14 +8,17 @@ import { folds, ribbon } from './curtains'
  * x runs left to right, y from the back (against the wall) to the front, z up from the floor. All in cm, from the middle.
  */
 /** poly: a flat shape stood up from z. bar: a rod from here to `to`, r thick. */
-export interface Part { /** letters for the plan only */ mark?: string; /** a wall beside stairs: 3D stands it up itself, to the ceiling */ tall?: boolean; s: 'box' | 'cyl' | 'ball' | 'poly' | 'bar'; pts?: Pt[]; to?: { x: number; y: number; z: number }; x: number; y: number; z: number; w: number; d: number; h: number; c: string; r: number; glass?: boolean }
-const WOOD = '#a97c50', METAL = '#6f757d', DARK = '#2c2f34', WHITE = '#f4f5f5', STEEL = '#c3c8cc', LEAF = '#5f8f5a', LINEN = '#f1ede4'
+export interface Part { /** a light that's on */ glow?: boolean; /** a picture, on the front of this */ pic?: string; /** letters for the plan only */ mark?: string; /** a wall beside stairs: 3D stands it up itself, to the ceiling */ tall?: boolean; s: 'box' | 'cyl' | 'ball' | 'poly' | 'bar'; pts?: Pt[]; to?: { x: number; y: number; z: number }; x: number; y: number; z: number; w: number; d: number; h: number; c: string; r: number; glass?: boolean }
+/** What the railing on stairs is made of: the posts, and the handrail that goes with their colour. */
+export const handrail = (c: string) => mix(c, '#000000', 0.2)
+export const METAL = '#6f757d'
+const WOOD = '#a97c50', DARK = '#2c2f34', WHITE = '#f4f5f5', STEEL = '#c3c8cc', LEAF = '#5f8f5a', LINEN = '#f1ede4'
 
 export function mix(a: string, b: string, k: number): string {
   const p = (h: string, i: number) => parseInt(h.slice(1 + i * 2, 3 + i * 2), 16)
   return '#' + [0, 1, 2].map((i) => Math.round(p(a, i) + (p(b, i) - p(a, i)) * k).toString(16).padStart(2, '0')).join('')
 }
-export const ROUND = new Set(['round', 'stool', 'rrug', 'plant', 'lamp', 'tlamp', 'column', 'cyl', 'umbrella', 'person', 'hottub', 'stairs-spiral', 'tree', 'shrub', 'firepit', 'tramp', 'washline', 'fountain', 'post', 'egg'])
+export const ROUND = new Set(['round', 'stool', 'rrug', 'plant', 'lamp', 'tlamp', 'tripod', 'pendant', 'dome', 'chandelier', 'column', 'cyl', 'umbrella', 'person', 'hottub', 'stairs-spiral', 'tree', 'shrub', 'firepit', 'tramp', 'washline', 'fountain', 'post', 'egg'])
 export const ELL = new Set(['corner', 'ldesk', 'lbox'])
 /** How deep each arm of an L is. */
 export const armOf = (k: string, w: number, d: number) => Math.min(k === 'corner' ? 95 : 60, w * 0.6, d * 0.6)
@@ -31,12 +35,13 @@ export function grips(i: { kind: string; w: number; h: number }): { x: number; w
   if (['washer', 'uwash'].includes(kind)) return [{ x: w / 2 - 14, w: 8 }]
   return []
 }
-export function partsOf(i: { kind: string; w: number; d: number; h: number; color: string; flip?: boolean; steps?: number; open?: boolean; rail?: 'left' | 'right' | 'both'; wall?: 'left' | 'right' | 'both' }): Part[] {
+export function partsOf(i: { kind: string; w: number; d: number; h: number; color: string; flip?: boolean; steps?: number; open?: boolean; rail?: 'left' | 'right' | 'both'; wall?: 'left' | 'right' | 'both'; pic?: string }): Part[] {
   const { w, d, h, color: m } = i, L = mix(m, '#ffffff', 0.18), D = mix(m, '#000000', 0.2)
   const out: Part[] = []
   const b = (x: number, y: number, z: number, pw: number, pd: number, ph: number, c = m, r = 0) => { if (pw > 0 && pd > 0 && ph > 0) out.push({ s: 'box', x, y, z, w: pw, d: pd, h: ph, c, r }) }
   const c = (x: number, y: number, z: number, pw: number, pd: number, ph: number, col = m) => { out.push({ s: 'cyl', x, y, z, w: pw, d: pd, h: ph, c: col, r: 0 }) }
   const ball = (x: number, y: number, z: number, pw: number, pd: number, ph: number, col = m) => { out.push({ s: 'ball', x, y, z, w: pw, d: pd, h: ph, c: col, r: 0 }) }
+  const lit = () => { out[out.length - 1].glow = true }, rod = (x: number, y: number, z: number, x2: number, y2: number, z2: number, r: number, col: string) => { out.push({ s: 'bar', x, y, z, to: { x: x2, y: y2, z: z2 }, w: 0, d: 0, h: 0, c: col, r }) }
   const legs = (lw: number, ld: number, lh: number, col = D, t = 5, ox = 0, oy = 0) => { for (const sx of [-1, 1]) for (const sy of [-1, 1]) b(ox + sx * (lw / 2 - t), oy + sy * (ld / 2 - t), 0, t, t, lh, col) }
   const T = -d / 2, F = d / 2, W2 = w / 2
 
@@ -121,10 +126,18 @@ export function partsOf(i: { kind: string; w: number; d: number; h: number; colo
       for (let k = 0; k < n; k++) b((k - (n - 1) / 2) * (w / n) * 0.96, T + hb + 22, mt - 2, Math.min(70, (w / n) * 0.84), 36, 11, WHITE, 5)
       break
     }
-    case 'bunk':
-      for (const x of [-1, 1]) for (const y of [-1, 1]) b(x * (W2 - 3), y * (d / 2 - 3), 0, 6, 6, h, D)
-      for (const z of [28, h - 48]) { b(0, 0, z, w, d, 8, m); b(0, 0, z + 8, w - 8, d - 8, 14, LINEN, 4); b(0, T + 24, z + 20, w * 0.72, 32, 8, WHITE, 4); b(0, d * 0.16, z + 12, w - 6, d * 0.6, 12, L, 4) }
-      b(W2 - 1.5, -d * 0.1, h - 18, 3, d * 0.7, 12, D); break
+    case 'bunk': case 'bunkw': case 'loft': {
+      // the ladder is on the long side at the right, near the foot. Below, it can be wider, or a desk
+      const top = h - 42, up = i.kind === 'bunkw' ? Math.min(w, w * 0.66) : w, x0 = -W2 + up / 2, R = x0 + up / 2
+      const bed = (x: number, bw: number, z: number) => { b(x, 0, z, bw, d, 8, m, 1); b(x, 0, z + 8, bw - 8, d - 8, 14, LINEN, 4); b(x, T + 24, z + 20, bw * 0.72, 32, 8, WHITE, 4); b(x, d * 0.16, z + 12, bw - 6, d * 0.6, 12, L, 4) }
+      for (const y of [-1, 1]) for (const x of [x0 - up / 2 + 3, R - 3]) b(x, y * (d / 2 - 3), 0, 6, 6, h, D)
+      if (i.kind === 'loft') { b(x0 - up / 2 + 27, 0, 72, 54, d - 14, 3.5, D, 1); b(x0 - up / 2 + 12, 0, 104, 22, d - 14, 2.5, D) } else bed(i.kind === 'bunkw' ? 0 : x0, i.kind === 'bunkw' ? w : up, 20)
+      bed(x0, up, top)
+      // a rail all round the top one, with a gap at the ladder
+      for (const z of [top + 26, h - 5]) { b(x0 - up / 2 + 1.5, 0, z, 3, d - 6, 5, m); for (const y of [-1, 1]) b(x0, y * (d / 2 - 1.5), z, up - 6, 3, 5, m); b(R - 1.5, -d * 0.12, z, 3, d * 0.72, 5, m) }
+      const y0 = d / 2 - 40, y1 = d / 2 - 8; for (const y of [y0, y1]) rod(R + 1, y, 0, R + 1, y, h - 4, 1.8, D); for (let z = 24; z < top; z += 26) rod(R + 1, y0, z, R + 1, y1, z, 1.5, D)
+      break
+    }
     case 'cot':
       b(0, 0, 30, w - 4, d - 4, 10, LINEN, 2); b(0, T + 16, 40, w * 0.6, 22, 5, WHITE, 3)
       for (const s of [-1, 1]) { b(0, s * (d / 2 - 1.5), 0, w, 3, h, m, 1); b(s * (W2 - 1.5), 0, h - 5, 3, d, 5, m, 1); b(s * (W2 - 1.5), 0, 24, 3, d, 4, m, 1); for (let k = 1; k < 9; k++) b(s * (W2 - 1.5), T + (d * k) / 9, 26, 1.6, 1.6, h - 28, m) }
@@ -158,6 +171,13 @@ export function partsOf(i: { kind: string; w: number; d: number; h: number; colo
       break
     }
     case 'tv': b(0, T + d * 0.35, 0, w * 0.4, d * 0.7, 1.5, DARK, 1); b(0, T + d * 0.35, 1, 8, 4, 6, DARK); b(0, T + d * 0.35, 5, w, Math.min(5, d * 0.5), h - 5, '#17191c', 1); b(0, T + d * 0.35 + Math.min(5, d * 0.5) / 2, 7, w - 3, 0.4, h - 9, '#33404d'); break
+    // a frame, a white edge, the picture. The ones that stand lean back a little, on a foot
+    case 'art': case 'photo': {
+      const s = Math.min(w, h), f = Math.min(3.2, s * 0.055), e = s > 34 ? s * 0.07 : 0, t = i.kind === 'art' ? d : Math.min(2, d * 0.3), y = i.kind === 'art' ? 0 : d * 0.12
+      if (i.kind === 'photo') { b(0, (T + y) / 2, 0, w * 0.22, d / 2 + y, 0.8, D); b(0, y - d * 0.24, 0.8, w * 0.16, 1, h * 0.62, D) }
+      b(0, y, 0, w, t, h, m, 0.4); if (e) b(0, y + t / 2, f, w - f * 2, 0.3, h - f * 2, '#f7f5ef')
+      out.push({ s: 'box', x: 0, y: y + t / 2 + 0.2, z: f + e, w: w - (f + e) * 2, d: 0.3, h: h - (f + e) * 2, c: '#d8cfbf', r: 0, pic: picOf(i.pic).id }); break
+    }
     case 'wallflat': b(0, 0, 0, w, d, h, m, 1); b(0, F, 3, w - 6, 0.4, h - 6, L); break
     case 'fridge': b(0, -2, 0, w, d - 4, h, m, 2); b(0, F - 3, 2, w - 1, 5, h * 0.36, L, 1.5); b(0, F - 3, h * 0.37 + 2, w - 1, 5, h * 0.62 - 2, L, 1.5); b(-W2 + 7, F, h * 0.42, 2, 3, h * 0.35, METAL); b(-W2 + 7, F, h * 0.16, 2, 3, h * 0.17, METAL); break
     case 'stove': b(0, -1, 0, w, d - 2, h - 2, m, 1); b(0, 0, h - 2, w, d, 2, DARK, 1); b(0, F - 0.6, h * 0.12, w * 0.86, 1.6, h * 0.58, DARK, 0.5); b(0, F + 0.4, h * 0.74, w * 0.8, 2, 2, STEEL)
@@ -210,7 +230,15 @@ export function partsOf(i: { kind: string; w: number; d: number; h: number; colo
       for (let k = 0; k < 6; k++) { const a = (k * Math.PI) / 3; ball(Math.cos(a) * w * 0.27, Math.sin(a) * d * 0.27, h * (0.32 + (k % 3) * 0.11), w * 0.44, d * 0.44, h * 0.34, k % 2 ? mix(LEAF, '#ffffff', 0.14) : mix(LEAF, '#000000', 0.12)) }
       break
     }
-    case 'lamp': case 'tlamp': { const sh = Math.min(32, h * 0.4); c(0, 0, 0, w * 0.62, d * 0.62, 2.5, DARK); c(0, 0, 2, 2.5, 2.5, h - sh, METAL); c(0, 0, h - sh, w, d, sh, m); c(0, 0, h, w * 0.3, d * 0.3, 0.3, L); break }
+    case 'lamp': case 'tlamp': { const sh = Math.min(32, h * 0.4); c(0, 0, 0, w * 0.62, d * 0.62, 2.5, DARK); c(0, 0, 2, 2.5, 2.5, h - sh, METAL); c(0, 0, h - sh, w, d, sh, m); lit(); c(0, 0, h, w * 0.3, d * 0.3, 0.3, L); break }
+    case 'tripod': { const sh = Math.min(36, h * 0.26), z = h - sh; for (const a of [90, 210, 330]) rod(0, 0, z + 2, Math.cos((a * Math.PI) / 180) * w * 0.46, Math.sin((a * Math.PI) / 180) * d * 0.46, 0, 1.6, WOOD); c(0, 0, z - 4, 9, 9, 6, DARK); c(0, 0, z, w * 0.9, d * 0.9, sh, m); lit(); c(0, 0, h, w * 0.26, d * 0.26, 0.3, L); break }
+    case 'arc': { const x0 = -W2 + d / 2, x1 = W2 - d / 2, n = 10, at = (k: number) => { const t = (Math.PI * k) / n; return { x: (x0 + x1) / 2 - (Math.cos(t) * (x1 - x0)) / 2, z: h * 0.62 + Math.sin(t) * h * 0.36 } }; c(x0, 0, 0, d, d, 5, DARK); rod(x0, 0, 5, x0, 0, h * 0.62, 1.4, METAL); for (let k = 0; k < n; k++) rod(at(k).x, 0, at(k).z, at(k + 1).x, 0, at(k + 1).z, 1.4, METAL); c(x1, 0, h * 0.62 - 18, d, d, 18, m); lit(); break }
+    case 'dlamp': c(0, T + d * 0.24, 0, Math.min(w, 16), Math.min(d, 16), 2, DARK); rod(0, T + d * 0.24, 2, 0, T + d * 0.1, h * 0.62, 1, METAL); rod(0, T + d * 0.1, h * 0.62, 0, F - d * 0.24, h - 6, 1, METAL); c(0, F - d * 0.22, h - 12, Math.min(w, 14), Math.min(d, 14), 11, m); lit(); break
+    case 'pendant': { const sh = Math.min(h * 0.5, Math.max(16, w * 0.62)); c(0, 0, h - 3, 11, 11, 3, DARK); rod(0, 0, sh, 0, 0, h - 3, 0.6, DARK); c(0, 0, 0, w, d, sh * 0.72, m); lit(); c(0, 0, sh * 0.72, w * 0.6, d * 0.6, sh * 0.28, D); break }
+    case 'pendants': { const n = Math.max(2, Math.round(w / 45)), s = Math.min(d, (w / n) * 0.7); b(0, 0, h - 4, w * 0.86, 7, 4, DARK, 1); for (let k = 0; k < n; k++) { const x = -W2 + (w / n) * (k + 0.5); rod(x, 0, s * 0.8, x, 0, h - 4, 0.6, DARK); c(x, 0, 0, s, s, s * 0.6, m); lit(); c(x, 0, s * 0.6, s * 0.5, s * 0.5, s * 0.22, D) } break }
+    case 'dome': c(0, 0, h - 3, w, d, 3, STEEL); c(0, 0, 0, w * 0.92, d * 0.92, h - 3, m); lit(); break
+    case 'chandelier': { c(0, 0, h - 3, 13, 13, 3, DARK); rod(0, 0, 16, 0, 0, h - 3, 1, m); c(0, 0, 10, 9, 9, 9, m); for (let k = 0; k < 6; k++) { const a = (k * Math.PI) / 3, x = Math.cos(a) * w * 0.4, y = Math.sin(a) * d * 0.4; rod(0, 0, 14, x, y, 10, 1, m); c(x, y, 9, 7, 7, 2, m); c(x, y, 11, w * 0.16, d * 0.16, 12, '#f3e7cb'); lit() } break }
+    case 'sconce': b(0, T + 1, h * 0.2, Math.min(w, 9), 2, h * 0.5, DARK, 1); rod(0, T + 2, h * 0.4, 0, 1, h * 0.4, 0.9, METAL); c(0, F - Math.min(w, d * 0.8) / 2, h * 0.25, Math.min(w, d * 0.8), Math.min(w, d * 0.8), h * 0.72, m); lit(); break
     case 'umbrella': c(0, 0, 0, 50, 50, 8, DARK); c(0, 0, 8, 5, 5, h - 10, WOOD); c(0, 0, h - 22, w, d, 6, m); c(0, 0, h - 16, w * 0.62, d * 0.62, 8, L); c(0, 0, h - 8, w * 0.25, d * 0.25, 8, m); break
     case 'piano': b(0, T + d * 0.28, 0, w, d * 0.56, h, m, 1); b(0, F - d * 0.22, 58, w, d * 0.44, 14, m, 1); b(0, F - d * 0.17, 72, w - 10, d * 0.26, 1, WHITE); for (let k = 0; k < 20; k++) if (k % 7 !== 2 && k % 7 !== 6) b(-W2 + 8 + ((w - 16) * k) / 19, F - d * 0.22, 73, 2, d * 0.15, 0.8, DARK); for (const s of [-1, 1]) b(s * (W2 - 4), F - 6, 0, 6, 6, 58, m); break
     case 'fireplace': b(0, 0, 0, w, d, h, m, 0.5); b(0, F, 6, w * 0.6, 0.8, h * 0.6, DARK); b(0, 1, h - 6, w * 1, d, 6, D, 0.6); b(0, F + 0.3, 7, w * 0.36, 1, 10, '#d9793a'); break
