@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><defs>
+<linearGradient id="knavyt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b4066"/><stop offset="1" stop-color="#0c2238"/></linearGradient>
+<linearGradient id="knavyk" gradientUnits="userSpaceOnUse" x1="0" y1="270" x2="0" y2="754"><stop offset="0" stop-color="#fff"/><stop offset="1" stop-color="#fff"/></linearGradient>
+<linearGradient id="knavyr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".5" stop-color="#fff" stop-opacity=".07"/></linearGradient>
+<clipPath id="knavyc"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath><clipPath id="knavye"><rect x="0" y="270" width="1024" height="484"/></clipPath>
+<filter id="knavys" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity="0.35"/></filter></defs>
+<g clip-path="url(#knavyc)"><rect x="100" y="100" width="824" height="824" fill="url(#knavyt)"/><g filter="url(#knavys)"><path d="M454 512L579.9 386.1A178 178 0 0 1 579.9 637.9Z" fill="#f6c945"/><g clip-path="url(#knavye)"><path d="M308 270V754M308 658L854 112M454 512L854 912" fill="none" stroke="url(#knavyk)" stroke-width="62" stroke-linejoin="miter"/></g></g></g>
+<rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="url(#knavyr)" stroke-width="3"/></svg>

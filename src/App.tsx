@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect } from 'react'
+import { lazy, Suspense, useEffect, useRef } from 'react'
 import { PlanCanvas } from './canvas/PlanCanvas'
 import { goTo, here, storeys } from './model/storeys'
 import { Calc } from './ui/Calc'
@@ -92,6 +92,9 @@ function Half() {
 export function App() {
   const { view, split, prefs, toast, tool } = useStore(), beside = useStore((s) => !!s.beside && s.plan.layouts.length > 1), walking = useStore((s) => s.walking), held = useStore((s) => s.held)
   useEffect(() => { document.documentElement.dataset.theme = prefs.theme }, [prefs.theme])
+  // the icon chosen in Settings lasts while Kamer is open, so it's put on again at every start
+  const worn = useRef<string>('yellow')
+  useEffect(() => { if (!isDesktop || prefs.icon === worn.current) return; worn.current = prefs.icon; void import('@tauri-apps/api/core').then((m) => m.invoke('set_icon', { icon: prefs.icon })).catch(() => {}) }, [prefs.icon])
   useEffect(() => { window.addEventListener('keydown', undoKeys, true); window.addEventListener('keydown', keys); return () => { window.removeEventListener('keydown', undoKeys, true); window.removeEventListener('keydown', keys) } }, [])
   // the Mac menu bar, and plans opened from Finder or Explorer
   useEffect(() => {

@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><defs>
+<linearGradient id="kyellowt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffd95e"/><stop offset="1" stop-color="#f2b827"/></linearGradient>
+<linearGradient id="kyellowk" gradientUnits="userSpaceOnUse" x1="0" y1="270" x2="0" y2="754"><stop offset="0" stop-color="#23262c"/><stop offset="1" stop-color="#23262c"/></linearGradient>
+<linearGradient id="kyellowr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".28"/><stop offset=".5" stop-color="#fff" stop-opacity=".07"/></linearGradient>
+<clipPath id="kyellowc"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath><clipPath id="kyellowe"><rect x="0" y="270" width="1024" height="484"/></clipPath>
+<filter id="kyellows" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity="0.12"/></filter></defs>
+<g clip-path="url(#kyellowc)"><rect x="100" y="100" width="824" height="824" fill="url(#kyellowt)"/><g filter="url(#kyellows)"><path d="M454 512L579.9 386.1A178 178 0 0 1 579.9 637.9Z" fill="#ffffff"/><g clip-path="url(#kyellowe)"><path d="M308 270V754M308 658L854 112M454 512L854 912" fill="none" stroke="url(#kyellowk)" stroke-width="62" stroke-linejoin="miter"/></g></g></g>
+<rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="url(#kyellowr)" stroke-width="3"/></svg>

@@ -125,19 +125,8 @@ export function PlanCanvas() {
     return () => { el.removeEventListener('wheel', wheel); window.removeEventListener('kamer:fit', refit); window.removeEventListener('kamer:zoom', zoom); window.removeEventListener('keydown', key); window.removeEventListener('keyup', key) }
   }, [fit, zoomAt, set, bump])
 
-  useEffect(() => { if (tool === 'yard' && geo.walls.length) fit() }, [tool === 'yard'])
   // tools stay on until you put them down; then the last thing made is chosen, ready to change
   useEffect(() => { if (tool !== 'select') return; const m = made.current; made.current = null; const s = useStore.getState(); if (m && !s.sel && (m.type === 'opening' ? s.plan.openings : s.plan.yard ?? []).some((q) => q.id === m.ids[0])) set({ sel: m }) }, [tool, set])
-  // the panels come back when the drawing is done: move over if they'd land on it
-  const was = useRef(tool)
-  useEffect(() => {
-    const drew = was.current === 'wall' || was.current === 'room'; was.current = tool
-    const r = svg.current?.getBoundingClientRect(), s = useStore.getState(), b = bounds(s.geo, layoutOf(s.plan).items)
-    if (!drew || tool !== 'select' || !r || r.width <= 760 || !b) return
-    const p = pads(s.prefs.library), c = s.cam
-    if (b.x * c.k + c.x < p.l - 20 || (b.x + b.w) * c.k + c.x > r.width - p.r + 20 || (b.y + b.h) * c.k + c.y > r.height - p.b + 20 || b.y * c.k + c.y < p.t - 20) fit()
-  }, [tool, fit])
-
   /* Drawing walls */
   useEffect(() => { setRing([]); setChain([]); setTyped({ len: '', ang: '' }); setKnown(null); setReal('') }, [tool, plan.floor?.id])
   useEffect(() => { if (chain.length) lenBox.current?.focus() }, [chain.length])
@@ -269,7 +258,9 @@ export function PlanCanvas() {
     else {
       setChain([...(chain.length === 1 ? [l.a] : chain), at])
       const r = svg.current!.getBoundingClientRect(), x = at.x * k + cam.x, y = at.y * k + cam.y
-      if (x < 130 || y < 110 || x > r.width - 110 || y > r.height - 110) fit(at)
+      // near the edge: move along, at the same zoom, so there's room to go on
+      const mx = Math.min(260, r.width / 3), my = Math.min(220, r.height / 3)
+      if (x < 130 || y < 110 || x > r.width - 110 || y > r.height - 110) set({ cam: { ...cam, x: cam.x + clamp(x, mx, r.width - mx) - x, y: cam.y + clamp(y, my, r.height - my) - y } })
     }
   }
 

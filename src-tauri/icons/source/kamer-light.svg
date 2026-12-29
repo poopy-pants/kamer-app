@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1024 1024" width="1024" height="1024"><defs>
+<linearGradient id="klightt" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#e4e6ea"/></linearGradient>
+<linearGradient id="klightk" gradientUnits="userSpaceOnUse" x1="0" y1="270" x2="0" y2="754"><stop offset="0" stop-color="#23262c"/><stop offset="1" stop-color="#23262c"/></linearGradient>
+<linearGradient id="klightr" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#000" stop-opacity=".28"/><stop offset=".5" stop-color="#000" stop-opacity=".07"/></linearGradient>
+<clipPath id="klightc"><rect x="100" y="100" width="824" height="824" rx="185"/></clipPath><clipPath id="klighte"><rect x="0" y="270" width="1024" height="484"/></clipPath>
+<filter id="klights" filterUnits="userSpaceOnUse" x="0" y="0" width="1024" height="1024"><feDropShadow dx="0" dy="12" stdDeviation="14" flood-color="#000" flood-opacity="0.14"/></filter></defs>
+<g clip-path="url(#klightc)"><rect x="100" y="100" width="824" height="824" fill="url(#klightt)"/><g filter="url(#klights)"><path d="M454 512L579.9 386.1A178 178 0 0 1 579.9 637.9Z" fill="#ff7a1f"/><g clip-path="url(#klighte)"><path d="M308 270V754M308 658L854 112M454 512L854 912" fill="none" stroke="url(#klightk)" stroke-width="62" stroke-linejoin="miter"/></g></g></g>
+<rect x="101.5" y="101.5" width="821" height="821" rx="183.5" fill="none" stroke="url(#klightr)" stroke-width="3"/></svg>

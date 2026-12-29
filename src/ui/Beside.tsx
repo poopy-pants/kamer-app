@@ -57,7 +57,7 @@ export function Beside() {
     if (!was.w && from) {
       const { r, cam: c } = from, p = r.width > 760 ? pads(useStore.getState().prefs.library) : { l: 40, r: 40, t: 84, b: 92 }, wide = r.width - p.l - p.r, high = r.height - p.t - p.b, q = Math.min(1, (w - 48) / wide, (h - 148) / high), x = p.l + wide / 2, y = p.t + high / 2, px = w / 2, py = 76 + (h - 148) / 2
       map.current = { x, y, px, py, q }; setCam({ k: c.k * q, x: px - (x - c.x) * q, y: py - (y - c.y) * q })
-    } else if (!was.w || was.floor !== floor) fit()
+    } else if (!was.w) fit()
     last.current = { floor, w, h }
     const o = new ResizeObserver(() => { const n = pane(), l = last.current; if (n.w !== l.w || n.h !== l.h) setCam((c) => ({ ...c, x: c.x + (n.w - l.w) / 2, y: c.y + (n.h - l.h) / 2 })); if (map.current) { map.current.px += (n.w - l.w) / 2; map.current.py += (n.h - l.h) / 2 } last.current = { ...l, w: n.w, h: n.h } }); o.observe(box.current); return () => o.disconnect()
   }, [fit, pane, floor, from])

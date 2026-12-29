@@ -17,8 +17,8 @@ import { isStructure, mayItem, mayOpening, mayTool, seen } from './model/modes'
 import type { Mode } from './model/modes'
 import { mend, emptyPlan, keepPlan, lastPlan, read, write } from './model/plans'
 
-export interface Prefs { unit: Unit; theme: 'dark' | 'light'; magnet: boolean; lockWalls: boolean; dims: boolean; wallT: number; autoUpdate: boolean; library: boolean; panel: 'show' | 'auto'; sort: 'type' | 'room'; mode: Mode; ghosts: boolean; space: boolean; names: boolean; joined: boolean; wallKind: 'in' | 'out' | 'yard'; seats: boolean; tall: boolean; /** how much of a split view the plan gets */ splitAt: number }
-const defaults: Prefs = { unit: 'cm', theme: 'dark', magnet: true, lockWalls: false, dims: true, wallT: 11, autoUpdate: true, library: true, panel: 'show', sort: 'type', mode: 'all', ghosts: true, space: true, names: true, joined: false, wallKind: 'in', seats: true, tall: false, splitAt: 0.5 }
+export interface Prefs { unit: Unit; theme: 'dark' | 'light'; magnet: boolean; lockWalls: boolean; dims: boolean; wallT: number; autoUpdate: boolean; library: boolean; panel: 'show' | 'auto'; sort: 'type' | 'room'; mode: Mode; ghosts: boolean; space: boolean; names: boolean; joined: boolean; wallKind: 'in' | 'out' | 'yard'; seats: boolean; tall: boolean; /** how much of a split view the plan gets */ splitAt: number; /** the app's icon while it's open. Yellow is the one it's installed with. */ icon: 'yellow' | 'light' | 'orange' | 'navy' }
+const defaults: Prefs = { unit: 'cm', theme: 'dark', magnet: true, lockWalls: false, dims: true, wallT: 11, autoUpdate: true, library: true, panel: 'show', sort: 'type', mode: 'all', ghosts: true, space: true, names: true, joined: false, wallKind: 'in', seats: true, tall: false, splitAt: 0.5, icon: 'yellow' }
 
 interface State {
   plan: Plan; geo: Geo; past: Plan[]; future: Plan[]

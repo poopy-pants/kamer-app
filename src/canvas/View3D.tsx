@@ -244,7 +244,7 @@ function stand(s: { eye: Eye; foot: number }, geo: Geo, items: Item[], y: number
 }
 type Dot = 'left' | 'right' | 'back' | 'front' | 'top' | 'turn'
 /** Something being dragged in 3D: by itself, or by the dot on one of its sides. */
-interface Grab { lead: Item; start: Item[]; dot?: Dot; hung: boolean; axis: THREE.Vector3; at: THREE.Vector3; plane: THREE.Plane; u0: number; /** what it turns about */ mid: Pt; moved: boolean }
+interface Grab { lead: Item; start: Item[]; dot?: Dot; hung: boolean; axis: THREE.Vector3; at: THREE.Vector3; plane: THREE.Plane; u0: number; /** what it turns about */ mid: Pt; moved: boolean; /** the directions Shift keeps it to, and the one it's on */ ways: THREE.Vector3[]; way?: number }
 const SIDES3: Record<Dot, [number, number, number]> = { left: [-1, 0, 0], right: [1, 0, 0], back: [0, 0, -1], front: [0, 0, 1], top: [0, 1, 0], turn: [0, 0, 0] }
 const OUTLINE = new THREE.LineBasicMaterial({ color: '#f6c945', depthTest: false, transparent: true })
 let dotMat: THREE.SpriteMaterial | null = null, turnMat: THREE.SpriteMaterial | null = null
@@ -411,7 +411,12 @@ export function View3D() {
         void getImage(t.img).then((u) => u && new THREE.TextureLoader().load(u, (x) => { x.colorSpace = THREE.SRGBColorSpace; m.map = x; m.needsUpdate = true; sheet.visible = true; st.current?.draw() }))
       }
       root.add(made.root); walls.push(...made.walls)
-      if (now) { const was = s.y; s.y = y; if (was !== y && !s.walk) window.dispatchEvent(new Event('kamer:fit3d')) }
+      if (now) {
+        const was = s.y, spread = spreadNow.current !== apart; s.y = y; spreadNow.current = apart
+        // another floor: the view goes up or down with you, and stays as close as it was
+        if (spread && was !== y && !s.walk) window.dispatchEvent(new Event('kamer:fit3d'))
+        else if (!spread && was !== y && !s.walk) { s.cam.position.y += y - was; s.orbit.target.y += y - was; s.orbit.update() }
+      }
     })
     root.add(garden(plan.yard ?? [], drop)); s.scene.add(root); return { root, walls } })
     if (many !== s.panes.length) { window.dispatchEvent(new Event('kamer:panes')); if (!walk && !many) window.dispatchEvent(new Event('kamer:fit3d')) }
@@ -430,6 +435,7 @@ export function View3D() {
   const split = useStore((q) => q.split && q.view === '2d'), sel = useStore((q) => q.sel), can = !walk && shown.length === 1, picked = can && sel?.type === 'item' ? items.filter((i) => sel.ids.includes(i.id)) : [], one = picked.length === 1 ? picked[0] : undefined
   // next to the plan: a picture you choose is looked at straight on, from inside the room
   const art = split && one?.kind === 'art' ? one : undefined
+  const spreadNow = useRef<boolean | null>(null), lastDrag = useRef<{ clientX: number; clientY: number } | null>(null), rail = useRef<THREE.Line | null>(null)
   const grab = useRef<Grab | null>(null), press = useRef<{ x: number; y: number; id: string | null; add: boolean } | null>(null), seen = useRef<{ id: string; x: number; y: number; rot: number } | null>(null)
   const faceArt = (i: Item) => {
     const s = st.current; if (!s) return
@@ -530,11 +536,11 @@ export function View3D() {
     press.current = null; if (!can || e.button || !st.current || (e.target as Element).tagName !== 'CANVAS') return
     const { dot, at, item } = under(e), mine = item && picked.includes(item); press.current = { x: e.clientX, y: e.clientY, id: item?.id ?? null, add: e.shiftKey || e.metaKey || e.ctrlKey }
     if (!dot && !mine) return // the view turns, and a click without moving chooses
-    const start = picked.filter((i) => !i.locked), lead = dot === 'turn' ? start[0] : dot ? one! : item!; if (press.current.add && !dot || !start.length || lead.locked) return
+    const start = picked.filter((i) => !i.locked), lead = dot === 'turn' ? start[0] : dot ? one! : item!; if ((e.metaKey || e.ctrlKey) && !dot || !start.length || lead.locked) return
     e.stopPropagation(); e.preventDefault(); holder.current!.setPointerCapture(e.pointerId)
     const n = rotate({ x: 0, y: 1 }, lead.rot), hung = start.length === 1 && hangs(lead), v = dot && SIDES3[dot], a = v && rotate({ x: v[0], y: v[2] }, lead.rot), axis = v ? new THREE.Vector3(a!.x, v[1], a!.y) : new THREE.Vector3(), from = at?.clone() ?? new THREE.Vector3()
     if (dot) marks.current.dots.find((d) => d.side === dot)!.at.getWorldPosition(from)
-    grab.current = { lead, start, dot, hung, axis, at: from, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(hung ? new THREE.Vector3(n.x, 0, n.y) : new THREE.Vector3(0, 1, 0), from), u0: 0, mid: middleOf(start), moved: false }
+    grab.current = { lead, start, dot, hung, axis, at: from, plane: new THREE.Plane().setFromNormalAndCoplanarPoint(hung ? new THREE.Vector3(n.x, 0, n.y) : new THREE.Vector3(0, 1, 0), from), u0: 0, mid: middleOf(start), moved: false, ways: [new THREE.Vector3(n.y, 0, -n.x), new THREE.Vector3(0, 1, 0), ...(hung ? [] : [new THREE.Vector3(n.x, 0, n.y)])] }
     if (dot === 'turn') grab.current.u0 = angleOf(sub({ x: from.x / M, y: from.z / M }, grab.current.mid))
     else if (dot) grab.current.u0 = slide(aim(e).ray, from, axis) ?? 0
     useStore.setState({ tool: 'select' })
@@ -543,7 +549,24 @@ export function View3D() {
     if (!can || !st.current) return
     if (carry) return
     const g = grab.current, el = holder.current!; if (!g) { if (!e.buttons) { const u = under(e); el.style.cursor = u.dot || (u.item && picked.includes(u.item)) ? 'grab' : u.item ? 'pointer' : '' } return }
-    e.stopPropagation(); if (!g.moved && Math.hypot(e.clientX - press.current!.x, e.clientY - press.current!.y) < 4) return
+    e.stopPropagation(); lastDrag.current = { clientX: e.clientX, clientY: e.clientY }; pull(e) }
+  /** Which of the three directions the mouse is going in, as it looks on the screen. It takes a clear turn to change over. */
+  const wayOf = (g: Grab, e: { clientX: number; clientY: number }) => {
+    const s = st.current!, b = holder.current!.getBoundingClientRect(), on = (p: THREE.Vector3) => { const v = p.clone().project(s.cam); return { x: ((v.x + 1) / 2) * b.width, y: ((1 - v.y) / 2) * b.height } }, o = on(g.at), m = { x: e.clientX - press.current!.x, y: e.clientY - press.current!.y }, far = Math.hypot(m.x, m.y)
+    const d = g.ways.map((w) => { const q = on(g.at.clone().addScaledVector(w, 0.2)); return { x: q.x - o.x, y: q.y - o.y } }), long = Math.max(...d.map((q) => Math.hypot(q.x, q.y)))
+    const fits = d.map((q) => { const l = Math.hypot(q.x, q.y); return l < long * 0.12 ? -1 : Math.abs(q.x * m.x + q.y * m.y) / (l * (far || 1)) }), best = fits.indexOf(Math.max(...fits))
+    return g.way === undefined || (far > 24 && fits[best] > fits[g.way] + 0.05) ? best : g.way
+  }
+  /** A line through what's being moved, along the way it's kept to. */
+  const showRail = (g?: Grab) => {
+    const s = st.current, had = rail.current; if (had) { had.removeFromParent(); had.geometry.dispose(); rail.current = null }
+    if (s && g?.way !== undefined) { const w = g.ways[g.way], c = new THREE.Vector3(g.mid.x * M, s.y + (g.lead.z + g.lead.h / 2) * M, g.mid.y * M); rail.current = new THREE.Line(new THREE.BufferGeometry().setFromPoints([c.clone().addScaledVector(w, -40), c.clone().addScaledVector(w, 40)]), OUTLINE); rail.current.renderOrder = 9; s.scene.add(rail.current) }
+    if (had || rail.current) s?.draw()
+  }
+  /** Carries on with what's being dragged. Also when Shift goes down or up without the mouse moving. */
+  const pull = (e: { clientX: number; clientY: number; shiftKey: boolean }) => {
+    const g = grab.current, el = holder.current!; if (!g || !press.current) return
+    if (!g.moved && Math.hypot(e.clientX - press.current.x, e.clientY - press.current.y) < 4) return
     el.style.cursor = 'grabbing'; const ray = aim(e).ray, i = g.lead, change = (l: Map<string, Partial<Item>>) => { patchItems([...l.keys()], (q) => l.get(q.id)!, !g.moved); g.moved = true }
     if (g.dot === 'turn') {
       const to = ray.intersectPlane(g.plane, new THREE.Vector3()); if (!to) return
@@ -558,21 +581,38 @@ export function View3D() {
       const by = key === 'h' ? 0 : (to - i[key]) / 2 // the opposite side stays where it is
       return change(new Map([[i.id, { ...size, x: i.x + g.axis.x * by, y: i.y + g.axis.z * by }]]))
     }
-    const to = ray.intersectPlane(g.plane, new THREE.Vector3()); if (!to) return
-    const by = to.sub(g.at).multiplyScalar(1 / M); if (by.length() > 3000) return
+    const kept = e.shiftKey ? wayOf(g, e) : undefined; if (kept !== g.way) { g.way = kept; showRail(g) }
+    let by: THREE.Vector3
+    if (g.way !== undefined) { const u = slide(ray, g.at, g.ways[g.way]); if (u === null) return; by = g.ways[g.way].clone().multiplyScalar(Math.round(u / M)) }
+    else { const to = ray.intersectPlane(g.plane, new THREE.Vector3()); if (!to) return; by = to.sub(g.at).multiplyScalar(1 / M) }
+    if (by.length() > 3000) return
+    if (g.way === 1 && !g.hung) {
+      // straight up or down, from the floor to the ceiling, and it settles on what's below it
+      const rest = perchHeight(i, items.filter((q) => !g.start.some((s) => s.id === q.id)), true) ?? 0, low = Math.min(...g.start.map((q) => q.z)), top = Math.max(...g.start.map((q) => q.z + q.h))
+      let up = clamp(by.y, -low, Math.max(0, plan.wallH - top)); if (prefs.magnet && Math.abs(i.z + up - rest) < 5) up = rest - i.z
+      return change(new Map(g.start.map((q) => [q.id, { x: q.x, y: q.y, z: Math.round((q.z + up) * 10) / 10 }])))
+    }
     if (g.hung) {
       const t = rotate({ x: 1, y: 0 }, i.rot), side = Math.round(by.x * t.x + by.z * t.y), next = add(i, t, side), near = nearestFace({ ...i, ...next }, geo)
       return change(new Map([[i.id, { z: Math.round(clamp(i.z + by.y, 0, Math.max(0, plan.wallH - i.h))), ...(near && near.d < i.d / 2 + 6 ? next : {}) }]]))
     }
-    const others = items.filter((q) => !g.start.some((s) => s.id === q.id)); let at: Pt = { x: Math.round(i.x + by.x), y: Math.round(i.y + by.z) }
+    const others = items.filter((q) => !g.start.some((s) => s.id === q.id)); let at: Pt = g.way !== undefined ? { x: i.x + by.x, y: i.y + by.z } : { x: Math.round(i.x + by.x), y: Math.round(i.y + by.z) }
     if (prefs.magnet && !e.shiftKey) { const m = magnet({ ...i, ...at }, geo, others, 9); if (m.lines.length) at = m }
+    // kept to a line it still comes up against a wall, as far as that's along the line
+    if (prefs.magnet && g.way !== undefined) { const w = { x: g.ways[g.way].x, y: g.ways[g.way].z }, m = magnet({ ...i, ...at }, geo, others, 9); if (m.lines.length) at = add(i, w, dot(sub(m, i), w)) }
     const dx = at.x - i.x, dy = at.y - i.y
     change(new Map(g.start.map((q) => { const n = { ...q, x: q.x + dx, y: q.y + dy }, stood = perchHeight(q, others, true), on = q.z > 0.5 && stood !== null && Math.abs(stood - q.z) < 1; return [q.id, { x: n.x, y: n.y, z: perchHeight(n, others, on) ?? (on ? 0 : q.z) }] })))
   }
+  const again = useRef(pull); again.current = pull
+  useEffect(() => {
+    const key = (e: KeyboardEvent) => { if (e.key === 'Shift' && !e.repeat && grab.current?.moved && lastDrag.current) again.current({ ...lastDrag.current, shiftKey: e.type === 'keydown' }) }
+    window.addEventListener('keydown', key); window.addEventListener('keyup', key)
+    return () => { window.removeEventListener('keydown', key); window.removeEventListener('keyup', key) }
+  }, [])
   const drop = (e: React.PointerEvent) => {
-    const g = grab.current, p = press.current; grab.current = null; press.current = null; if (holder.current) holder.current.style.cursor = ''
+    const g = grab.current, p = press.current; grab.current = null; press.current = null; showRail(); if (holder.current) holder.current.style.cursor = ''
     if (g?.moved) { clearTimeout(later.current); later.current = window.setTimeout(() => setRedo((n) => n + 1), 60); return }
-    if (g || !p || !can || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 4) return
+    if (!p || (g && (g.dot || !p.add)) || !can || Math.hypot(e.clientX - p.x, e.clientY - p.y) > 4) return
     const was = sel?.type === 'item' ? sel.ids : [], all = p.id ? withGroup([p.id], items) : []
     const ids = p.add ? (p.id && was.includes(p.id) ? was.filter((x) => !all.includes(x)) : [...was, ...all]) : all
     useStore.getState().set({ sel: ids.length ? { type: 'item', ids } : null, tool: 'select' })
@@ -624,7 +664,7 @@ export function View3D() {
       {!failed && split && <button className="glass icon absolute bottom-4 right-4 !h-10 !w-10" title="See everything in 3D" aria-label="See everything in 3D" onClick={() => window.dispatchEvent(new Event('kamer:fit3d'))}><Maximize size={15} /></button>}
       {alone && carry?.live && client && !client.over && createPortal(<svg data-held className="pointer-events-none fixed z-[60]" style={{ left: client.x, top: client.y, transform: 'translate(-50%, -50%)', opacity: 0.85 }} width={Math.min(130, carry.preset.w * 0.5)} height={Math.min(130, carry.preset.d * 0.5)} viewBox={`${-carry.preset.w / 2} ${-carry.preset.d / 2} ${carry.preset.w} ${carry.preset.d}`}><Shape i={{ ...carry.preset, ...carry.preset.opt }} /></svg>, document.body)}
       {alone && carry?.held && <p className="pointer-events-none absolute top-[76px] z-20 -translate-x-1/2 whitespace-nowrap rounded-full bg-ink px-4 py-2 font-medium text-panel" style={{ left: centre }}>Click to put it down. Q and E turn it, Esc lets go.</p>}
-      {!failed && one && !carry && <p data-hung style={{ left: centre }} className="pointer-events-none absolute top-[76px] max-w-[94%] -translate-x-1/2 truncate rounded-full bg-panel/85 px-3 py-1 text-[12px] text-soft"><b className="text-ink">{hangs(one) ? `${fmt(one.z, prefs.unit)} off the floor` : `${fmt(one.w, prefs.unit, false)} × ${fmt(one.d, prefs.unit, false)} × ${fmt(one.h, prefs.unit)}`}</b>. {one.locked ? 'It’s locked.' : hangs(one) ? 'Drag to move it, pull a dot to resize.' : 'Drag to move it, pull a dot to resize, or turn it by the arrow.'}</p>}
+      {!failed && one && !carry && <p data-hung style={{ left: centre }} className="pointer-events-none absolute top-[76px] max-w-[94%] -translate-x-1/2 truncate rounded-full bg-panel/85 px-3 py-1 text-[12px] text-soft"><b className="text-ink">{hangs(one) ? `${fmt(one.z, prefs.unit)} off the floor` : `${fmt(one.w, prefs.unit, false)} × ${fmt(one.d, prefs.unit, false)} × ${fmt(one.h, prefs.unit)}`}</b>. {one.locked ? 'It’s locked.' : hangs(one) ? 'Drag to move it, pull a dot to resize.' : 'Drag to move it, with Shift to keep it in a line. Pull a dot to resize, or turn it by the arrow.'}</p>}
       {!failed && !walk && !split && tip && !one && !carry && <p style={{ left: centre }} className="pointer-events-none absolute top-[76px] -translate-x-1/2 whitespace-nowrap rounded-full bg-panel/85 px-3 py-1 text-[12px] text-soft">Drag to turn, scroll to zoom. Click furniture to change it, double-click a floor to walk in.</p>}
       {!failed && walk && mouse === 'held' && <p data-exit className="pointer-events-none absolute right-5 top-5 whitespace-nowrap rounded-full bg-black/25 px-4 py-1.5 text-[12px] font-medium text-white/70"><b>Esc</b> to exit</p>}
       {!failed && walk && mouse === 'held' && !beside && mode !== 'build' && whole.layouts.length > 1 && <div data-pick className="pointer-events-none absolute bottom-5 left-1/2 flex -translate-x-1/2 items-center gap-1 whitespace-nowrap rounded-full bg-black/25 p-1 text-[12px] font-medium text-white/70">

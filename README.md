@@ -37,7 +37,7 @@ New here? Kamer shows you round the first time. You can see that again under **T
 ### See it and share it
 
 - **Split view.** The plan and 3D next to each other: change something on one side and see it on the other. Choose a picture to look straight at it.
-- **Change things in 3D.** Click furniture to choose it, drag it to move it, pull the yellow dots to resize it, and turn it by the round arrow. Shift keeps its proportions. The furniture list and the side panel are there too, so you can put things straight into the room.
+- **Change things in 3D.** Click furniture to choose it, drag it to move it, pull the yellow dots to resize it, and turn it by the round arrow. Hold Shift while you move it to keep it to one direction: along, across, or up and down. Shift keeps the proportions when you resize. The furniture list and the side panel are there too, so you can put things straight into the room.
 - **3D.** Look from above, with the front walls lowered and the inside ones waist-high or full height, or walk through the house at eye height, up the stairs too: the mouse looks around, the arrow keys or W A S D move, and Esc takes you out again.
 - **Look closely.** Press `Z` to go right up to whatever you've chosen.
 - **Print to scale.** Save a PDF at 1:50, 1:100 and so on, for A4, A3 or A2. Or save a picture (PNG) or a drawing (SVG).
@@ -77,7 +77,7 @@ Press `?` in Kamer for the full list, undo and copy included.
 | **Layouts** | `X` flip between the last two · `Y` side by side · `⌥1` to `⌥9` pick one (Alt on Windows and Linux; while walking, just the number) |
 | **Files** | `⌘S` save · `⇧⌘S` save as a new file · `⌘O` open · `⌘N` new plan · `⌘P` print (Ctrl on Windows and Linux) |
 | **View** | `3` plan or 3D · `4` both · `Z` look at what's chosen in 3D · `0` show everything · `H` names and sizes · `F` furniture list · `I` side panel · Page Up / Down change floor |
-| **Snapping** | `M` magnet · `L` lock walls · hold Alt while drawing, or Shift while moving, to ignore snapping |
+| **Snapping** | `M` magnet · `L` lock walls · hold Alt while drawing, or Shift while moving, to ignore snapping (in 3D, Shift keeps things to one direction) |
 
 ## For developers
 
