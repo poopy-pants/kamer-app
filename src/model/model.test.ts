@@ -7,7 +7,7 @@ import { addLoop, addRound, addWall, bendWall, closeGap, gapAt, slot, aimWall, n
 import { facesOf, joinedTo, makeKind, steady, carryWall, detachWall, fuse, isCorner, isLoose, pullEnd, removeWalls, skewWalls, slideWall, straighten } from './joints'
 import { add, angleOf, dist, solve, sub, toSegment } from './geometry'
 import { mend, emptyPlan, ell, examplePlan, fromPreset, isPlan, rect } from './plans'
-import { stackAt, stackOf, backToWall, drawOrder, findIssues, findTight, gaps, lift, magnet, perchHeight, putOver, putUnder, worth } from './fit'
+import { CEILING, stackAt, stackOf, backToWall, drawOrder, findIssues, findTight, gaps, lift, magnet, perchHeight, putOver, putUnder, worth } from './fit'
 import { fmt, parse } from './units'
 import { CATALOG, others } from './catalog'
 import { partsOf } from './parts'
@@ -527,7 +527,8 @@ describe('standing on things', () => {
   it('anything raised is lifted out, but not things on the floor', () => { const m = { ...fromPreset('Printer', 100, 100), z: 74 }; expect(perchHeight(m, [shelf])).toBe(80); expect(perchHeight({ ...m, z: 0 }, [shelf])).toBeNull(); expect(perchHeight({ ...m, z: 215 }, [shelf])).toBeNull() })
 })
 describe('lamps and bunk beds', () => {
-  it('are in the list, and stay within their size', () => { for (const c of CATALOG.filter((q) => q.cat === 'Lamps' || /bunk|loft/i.test(q.name))) for (const p of partsOf({ ...c })) { const t = p.to ?? { x: p.x, y: p.y, z: p.z + p.h }; for (const q of [p, t]) { expect(Math.abs(q.x) + p.w / 2, c.name).toBeLessThan(c.w / 2 + 3); expect(Math.abs(q.y) + p.d / 2, c.name).toBeLessThan(c.d / 2 + 3) } expect(Math.max(p.z + p.h, t.z), c.name).toBeLessThan(c.h + 1) } expect(CATALOG.filter((q) => q.cat === 'Lamps').length).toBeGreaterThan(10) })
+  it('are in the list, and stay within their size', () => { for (const c of CATALOG.filter((q) => q.cat === 'Lamps' || /bunk|loft/i.test(q.name))) for (const p of partsOf({ ...c })) { const t = p.to ?? { x: p.x, y: p.y, z: p.z + p.h }; for (const q of [p, t]) { expect(Math.abs(q.x) + p.w / 2, c.name).toBeLessThan(c.w / 2 + 3); expect(Math.abs(q.y) + p.d / 2, c.name).toBeLessThan(c.d / 2 + 3) } expect(Math.max(p.z + p.h, t.z), c.name).toBeLessThan(c.h + 1) } expect(CATALOG.filter((q) => q.cat === 'Lamps').length).toBeGreaterThan(5) })
+  it('has none that hang from the ceiling, but still draws the ones in older plans', () => { for (const k of CEILING) { expect(CATALOG.some((c) => c.kind === k), k).toBe(false); expect(partsOf({ ...fromPreset('Floor lamp', 0, 0), kind: k }).length).toBeGreaterThan(1) } })
 })
 
 describe('measured walls', () => {

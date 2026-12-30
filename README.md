@@ -29,7 +29,7 @@ New here? Kamer shows you round the first time. You can see that again under **T
 - **More than 200 pieces of furniture** at everyday sizes, South African bed sizes and bunk beds included. Change any size, colour or name, swap one for another like it, or make your own.
 - **Tables come with their chairs,** as one group. Choose how many, and slide them in under the table when space is tight.
 - **Things stand on things.** Put a plant, a lamp or a photo on a shelf or a table and it stands on top. Click the same spot again to choose what's underneath.
-- **Lamps and curtains.** Table, floor, wall and hanging lamps, and curtains that make way for the furniture in front of them.
+- **Lamps and curtains.** Table, floor and wall lamps, and curtains that make way for the furniture in front of them.
 - **Pictures.** Portraits, landscapes and prints that hang on the walls, and small ones to stand on a counter or a shelf. Change the picture, the size and the frame.
 - **Kitchens.** Pick a wall and Kamer fills it exactly, round the corners too. Click any unit to change it for a sink, a stove, a dishwasher and so on. The button is under Kitchen in the furniture list.
 - **Furniture by room.** Name a room, in English or Afrikaans, and Kamer suggests what goes in it.

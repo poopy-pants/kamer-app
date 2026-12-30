@@ -290,10 +290,14 @@ export function View3D() {
     el.appendChild(r.domElement); r.domElement.dataset.three = '1'
     const scene = new THREE.Scene(), cam = new THREE.PerspectiveCamera(42, 1, 0.05, 200), orbit = new OrbitControls(cam, r.domElement)
     orbit.maxPolarAngle = Math.PI / 2 - 0.03; orbit.minDistance = 1; orbit.maxDistance = 60
-    scene.add(new THREE.HemisphereLight('#ffffff', '#e6ddcf', 2.55))
-    const sun = new THREE.DirectionalLight('#fff4e0', 1.35); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02; scene.add(sun, sun.target)
+    // a soft light over everything, one from each of three sides so walls that face different ways don't look the same, and one from below for ceilings. Those three are exactly level, so they don't glare on a shiny floor. Only the sun makes shadows
+    scene.add(new THREE.HemisphereLight('#ffffff', '#e6ddcf', 1.45))
+    for (const [x, y, z, bright, colour] of [[0, 0, 1, 0.95, '#fff3e2'], [-1, 0, 0, 0.5, '#fff3e2'], [1, 0, 0, 0.45, '#eef2ff'], [0, -1, 0, 1.3, '#ffffff']] as const) { const l = new THREE.DirectionalLight(colour, bright); l.position.set(x, y, z); scene.add(l) }
+    const sun = new THREE.DirectionalLight('#fff4e0', 2.45); sun.castShadow = true; sun.shadow.mapSize.set(2048, 2048); sun.shadow.bias = -0.0004; sun.shadow.normalBias = 0.02; sun.shadow.radius = 2.5; scene.add(sun, sun.target)
     const lawn = new THREE.Mesh(new THREE.CircleGeometry(90, 48).rotateX(-Math.PI / 2), new THREE.MeshStandardMaterial({ color: '#a9b596', roughness: 1 })); lawn.position.y = -0.06; lawn.receiveShadow = true; lawn.visible = false; scene.add(lawn)
-    let queued = 0
+    // the shadows are only worked out again when something changed, not while you just look around
+    r.shadowMap.autoUpdate = false
+    let queued = 0, stale = true, shut = ''
     const paint = () => {
       queued = 0
       const s = st.current; if (!s) return
@@ -311,14 +315,18 @@ export function View3D() {
           const open = !s.walk && !w.solid && !w.between && !within && facing
           const half = !!w.half && !s.walk && !tall; w.full.visible = !open && !half; w.low.visible = open; if (w.half) w.half.visible = half; w.on?.forEach((o) => { o.visible = !open && !half })
         }
+        const now = p.walls.map((w) => `${+w.full.visible}${+w.low.visible}`).join('')
+        if (stale || n > 1 || now !== shut) r.shadowMap.needsUpdate = true
+        shut = now
         for (const d of marks.current.dots) d.at.scale.setScalar(((d.side === 'turn' ? 48 : 32) * Math.tan((cam.fov * Math.PI) / 360)) / h0)
         const c = cellOf(n, i), x = c.col * w0, y = all.y - (c.row + 1) * h0
         r.setViewport(x, y, w0, h0); r.setScissor(x, y, w0, h0); r.render(scene, cam)
       })
+      stale = false
     }
-    const draw = () => { if (!queued) queued = requestAnimationFrame(paint) }
+    const glide = () => { if (!queued) queued = requestAnimationFrame(paint) }, draw = () => { stale = true; glide() }
     st.current = { r, scene, cam, orbit, sun, panes: [], eye: { x: 0, z: 0, yaw: 0, pitch: -0.08 }, walk: false, y: 0, foot: 0, ground: [], lawn, at: '', follow: false, draw }
-    orbit.addEventListener('change', draw)
+    orbit.addEventListener('change', glide)
     const beside3 = () => { const q = useStore.getState(); return q.view === '3d' && !st.current?.walk && q.prefs.library && (st.current?.panes.length ?? 1) < 2 && el.clientWidth > 700 ? 348 : 0 }
     const size = () => { const b = el.getBoundingClientRect(); if (!b.width) return; const { cols, rows } = gridOf(st.current?.panes.length ?? 1); r.setSize(b.width, b.height); cam.aspect = b.width / cols / (b.height / rows)
       // a narrow picture shows as much from side to side as the whole window did, from the same spot, so nothing you were looking at drops off
@@ -353,8 +361,8 @@ export function View3D() {
       s.foot = Math.abs(left) < 0.4 ? under : s.foot + left * Math.min(1, dt * 11)
       // arrived on another floor: the tabs follow
       const on = s.ground.find((g) => Math.abs(g.y - s.foot) < 1); if (on && on.id !== s.at) { s.at = on.id; s.follow = true; useStore.getState().edit((p) => goTo(p, on.id), false) }
-      if (!keys.size && !edge && s.foot === under) { draw(); going = 0; return }
-      draw(); going = requestAnimationFrame(tick)
+      if (!keys.size && !edge && s.foot === under) { glide(); going = 0; return }
+      glide(); going = requestAnimationFrame(tick)
     }
     const kd = (e: KeyboardEvent) => { if (!st.current?.walk || (e.target as HTMLElement).closest?.('input, [role=dialog]') || e.metaKey || e.ctrlKey) return; const n = e.key.toLowerCase(); if (n === 'escape' && !useStore.getState().dialog && !document.querySelector('[role=menu]')) { e.preventDefault(); e.stopImmediatePropagation(); return useStore.setState({ walking: false }) }
       // the number of a layout goes straight to it
@@ -367,7 +375,7 @@ export function View3D() {
       const s = st.current; if (!s?.walk) { look = null; edge = 0; return }
       const touch = e.pointerType === 'touch'; if (!touch && mouseNow.current !== 'loose') { look = null; edge = 0; return }
       const by = touch ? 0.004 : -0.003
-      if (look) { s.eye.yaw += (e.clientX - look.x) * by; s.eye.pitch = clamp(s.eye.pitch + (e.clientY - look.y) * by, -1.2, 1.2); draw() }
+      if (look) { s.eye.yaw += (e.clientX - look.x) * by; s.eye.pitch = clamp(s.eye.pitch + (e.clientY - look.y) * by, -1.2, 1.2); glide() }
       if (touch) { if (look) look = { x: e.clientX, y: e.clientY }; return }
       look = { x: e.clientX, y: e.clientY }
       const b = r.domElement.getBoundingClientRect(), side = ((e.clientX - b.left) / b.width) * 2 - 1, deep = clamp((Math.abs(side) - 0.76) / 0.24, 0, 1)
@@ -410,6 +418,8 @@ export function View3D() {
         sheet.position.set(t.x * M, 0.004, t.y * M); sheet.rotation.y = (-t.rot * Math.PI) / 180; sheet.visible = false; made.root.add(sheet)
         void getImage(t.img).then((u) => u && new THREE.TextureLoader().load(u, (x) => { x.colorSpace = THREE.SRGBColorSpace; m.map = x; m.needsUpdate = true; sheet.visible = true; st.current?.draw() }))
       }
+      // the sun comes in as if there was nothing above the floor you're on, so upstairs doesn't throw its shadows down here
+      if (f.level > me.level) made.root.traverse((o) => { o.castShadow = false })
       root.add(made.root); walls.push(...made.walls)
       if (now) {
         const was = s.y, spread = spreadNow.current !== apart; s.y = y; spreadNow.current = apart
@@ -424,7 +434,8 @@ export function View3D() {
     s.ground = walk ? groundOf(plan) : []
     if (walk && (s.at !== me.id || useStore.getState().walkAt)) stand(s, geo, items, elevation(plan, me.level))
     s.at = me.id; s.follow = false
-    const b = bounds(geo, [...items, ...corners(plan.yard ?? [])]) ?? { x: 0, y: 0, w: 400, h: 400 }, cx = (b.x + b.w / 2) * M, cz = (b.y + b.h / 2) * M, R = (Math.max(b.w, b.h) * M) / 1.6 + 1
+    // inside, the shadows are for the house alone: a big garden would leave them coarse
+    const b = bounds(geo, walk ? items : [...items, ...corners(plan.yard ?? [])]) ?? { x: 0, y: 0, w: 400, h: 400 }, cx = (b.x + b.w / 2) * M, cz = (b.y + b.h / 2) * M, R = (Math.max(b.w, b.h) * M) / 1.6 + 1
     s.sun.position.set(cx - R * 0.7, R * 2.2, cz + R * 0.5); s.sun.target.position.set(cx, 0, cz)
     Object.assign(s.sun.shadow.camera, { left: -R, right: R, top: R, bottom: -R, near: 0.1, far: R * 5 }); s.sun.shadow.camera.updateProjectionMatrix()
     s.draw()

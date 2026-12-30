@@ -12,7 +12,7 @@ const FLAT = 3, SEATS = new Set(['chair', 'office', 'stool', 'bench']), OVERSEAT
 export const PERCH = new Set(['tv', 'tlamp', 'dlamp', 'photo', 'plant'])
 /** Stands on the floor when there's nothing under it. A TV can hang on the wall. */
 export const STANDS = new Set(['tlamp', 'dlamp', 'photo', 'plant'])
-/** Hangs from the ceiling, however high that is. */
+/** Hangs from the ceiling, however high that is. Not in the list any more, but older plans can have them. */
 export const CEILING = new Set(['pendant', 'pendants', 'dome', 'chandelier'])
 const HOLDS = new Set(['table', 'round', 'glass', 'desk', 'ldesk', 'cabinet', 'drawers', 'counter', 'shelf', 'box', 'lbox', 'cdrawer', 'udish', 'uwash', 'piano', 'fireplace'])
 
