@@ -1,7 +1,7 @@
 import { Looks } from './Looks'
 import { UPRIGHT } from './Kitchen'
-import { useMemo, useState } from 'react'
-import { Trash2 } from 'lucide-react'
+import { useEffect, useMemo, useState } from 'react'
+import { GraduationCap, Keyboard, Trash2 } from 'lucide-react'
 import type { Preset, Unit } from '../model/types'
 import { uid } from '../model/types'
 import { addLoop, addRound, setRoom } from '../model/edit'
@@ -19,7 +19,8 @@ import { fits, page, PAPER, pdf, printable, SCALES } from '../services/print'
 import type { Paper } from '../services/print'
 import { Compare } from './Layouts'
 import { Dialog, Size, Switch } from './bits'
-import { checkForUpdatesNow } from './UpdatePrompt'
+import { checkForUpdatesNow, useAsked } from './UpdatePrompt'
+import { startTour } from './Tour'
 
 const close = () => useStore.getState().set({ dialog: null, editing: null })
 
@@ -137,25 +138,47 @@ function AppIcon() {
   return (
     <div role="group" aria-label="App icon">
       <span className="lab">App icon</span>
-      <div className="flex gap-2">{ICONS.map(([id, name]) => <button key={id} data-app-icon={id} aria-pressed={icon === id} onClick={() => setPrefs({ icon: id })} className={`flex flex-1 flex-col items-center gap-1.5 rounded-[14px] py-2.5 text-[12px] hover:bg-hover ${icon === id ? 'bg-hover font-medium text-ink' : 'text-soft'}`}><img src={`./icons/${id}.png`} alt="" draggable={false} className={`size-12 rounded-[11px] ${icon === id ? 'outline-2 outline-offset-2 outline-tape' : ''}`} />{name}</button>)}</div>
+      <div className="grid grid-cols-4 gap-1">{ICONS.map(([id, name]) => <button key={id} data-app-icon={id} aria-pressed={icon === id} onClick={() => setPrefs({ icon: id })} className={`flex flex-col items-center gap-1.5 rounded-[14px] py-2 text-[12px] hover:bg-hover ${icon === id ? 'bg-hover font-medium text-ink' : 'text-soft'}`}><img src={`./icons/${id}.png`} alt="" draggable={false} className={`size-11 rounded-[10px] ${icon === id ? 'outline-2 outline-offset-2 outline-tape' : ''}`} />{name}</button>)}</div>
       <p className="mt-1.5 text-[12px] text-muted">In the {mac ? 'Dock' : 'taskbar'} while Kamer is open. Closed, it’s the yellow one.</p>
     </div>
   )
 }
+/** Which version this is, and whether there's a newer one. */
+function Version() {
+  const { asking, note } = useAsked(), { autoUpdate } = useStore((s) => s.prefs), setPrefs = useStore.getState().setPrefs, [version, setVersion] = useState('')
+  useEffect(() => { useAsked.setState({ note: '' }); if (isDesktop) void import('@tauri-apps/api/app').then((m) => m.getVersion()).then(setVersion, () => {}) }, [])
+  return (
+    <div className="rounded-[16px] bg-hover p-3" data-version={version}>
+      <p className="font-medium">Kamer {version}</p>
+      <p role="status" className="mt-0.5 min-h-[17px] text-[12px] text-muted">{!isDesktop ? 'This is the version for a browser.' : asking ? 'Asking GitHub…' : note || 'The version you have now.'}</p>
+      {isDesktop && <><button className="btn mb-2 mt-2.5 w-full" disabled={asking} onClick={checkForUpdatesNow}>{asking ? 'Checking…' : 'Check for updates now'}</button>
+        <Switch label="Check when Kamer opens" on={autoUpdate} onSet={(autoUpdate) => setPrefs({ autoUpdate })} /></>}
+    </div>
+  )
+}
+/** Left: how plans are drawn and measured. Right: the app itself. */
 function Prefs() {
   const { prefs, setPrefs } = useStore()
   return (
-    <Dialog title="Settings" onClose={close}>
-      <div className="space-y-3">
-        <div className="flex gap-2"><label className="flex-1"><span className="lab">Measure in</span><Units /></label><label className="flex-1"><span className="lab">Theme</span><select className="field" value={prefs.theme} onChange={(e) => setPrefs({ theme: e.target.value as 'dark' | 'light' })}><option value="dark">Dark</option><option value="light">Light</option></select></label></div>
-        {isDesktop && <AppIcon />}
-        <Size label="Thickness of new walls" value={prefs.wallT} min={2} max={100} onSet={(wallT) => setPrefs({ wallT })} />
-        <Switch label="Warn when things don’t fit" hint="Turns them red. You can also switch it off for one piece" on={prefs.warn} onSet={(warn) => setPrefs({ warn })} />
-        {prefs.warn && <Switch label="Say when it’s tight" hint="Too little space to open or use something" on={prefs.space} onSet={(space) => setPrefs({ space })} />}
-        <Switch label="Show room names" on={prefs.names} onSet={(names) => setPrefs({ names })} />
-        <Switch label="Show wall sizes" on={prefs.dims} onSet={(dims) => setPrefs({ dims })} />
-        {isDesktop && <><Switch label="Look for new versions automatically" hint="Asks GitHub when Kamer opens, and offers a new version when there is one" on={prefs.autoUpdate} onSet={(autoUpdate) => setPrefs({ autoUpdate })} /><button className="btn w-full" onClick={() => { close(); checkForUpdatesNow() }}>Check for updates now</button></>}
-        <button className="btn w-full" onClick={() => useStore.getState().set({ dialog: 'keys' })}>Keyboard shortcuts</button>
+    <Dialog title="Settings" wide onClose={close}>
+      <div className="grid grid-cols-[1fr_1px_290px] gap-6">
+        <div className="space-y-3">
+          <label className="block"><span className="lab">Measure in</span><Units /></label>
+          <div role="radiogroup" aria-label="Theme"><span className="lab">Theme</span><div className="flex rounded-full bg-hover p-0.5">{([['dark', 'Dark'], ['light', 'Light']] as const).map(([id, name]) => <button key={id} role="radio" aria-checked={prefs.theme === id} className="h-8 flex-1 rounded-full font-medium text-muted aria-checked:bg-tape aria-checked:text-ontape" onClick={() => setPrefs({ theme: id })}>{name}</button>)}</div></div>
+          <Size label="Thickness of new walls" value={prefs.wallT} min={2} max={100} onSet={(wallT) => setPrefs({ wallT })} />
+          <div className="space-y-1 pt-1">
+            <Switch label="Show room names" on={prefs.names} onSet={(names) => setPrefs({ names })} />
+            <Switch label="Show wall sizes" on={prefs.dims} onSet={(dims) => setPrefs({ dims })} />
+            <Switch label="Warn when things don’t fit" hint="Turns them red. You can also switch it off for one piece" on={prefs.warn} onSet={(warn) => setPrefs({ warn })} />
+            {prefs.warn && <Switch label="Say when it’s tight" hint="Too little space to open or use something" on={prefs.space} onSet={(space) => setPrefs({ space })} />}
+          </div>
+        </div>
+        <span className="bg-line" />
+        <div className="flex flex-col gap-4">
+          {isDesktop && <AppIcon />}
+          <Version />
+          <div className="mt-auto flex gap-2"><button className="btn flex-1 whitespace-nowrap !px-3" onClick={() => useStore.getState().set({ dialog: 'keys' })}><Keyboard size={15} />Shortcuts</button><button className="btn flex-1 whitespace-nowrap !px-3" onClick={() => { close(); startTour() }}><GraduationCap size={15} />Tutorial</button></div>
+        </div>
       </div>
     </Dialog>
   )

@@ -17,6 +17,7 @@ import type { Item, Plan, Pt } from './types'
 import { inside } from './geometry'
 import { fitKitchen, sidesOf, swapUnit, UNITS, WISHES } from './kitchen'
 import { answer, work } from './calc'
+import { whyNot } from './updates'
 import { labelSpot } from './labels'
 import { areaOf, boxOf, dropOf, farSide, stepsDown, topOf, GROUND, heart, newYard, outline, resizeBox, yardsOf } from './yard'
 import { ghosts, issuesIn, isStructure, mayItem, mayOpening, mayTool, seenPlan } from './modes'
@@ -573,5 +574,13 @@ describe('measured walls', () => {
       const p = run(L, flip, undefined, low); p.openings = [{ id: 'o', wall: 'w0', kind: 'window', pos: 300, w: 120, h: 120, sill: 40, curtain: { style: 'curtain', open: 0.5 } }]
       const g = solve(p), y = track(g.openings[0], p.openings[0].curtain!)[0].y; expect(y).toBeCloseTo(flip && low ? 30 : solve(p).walls[0].a.y + 8, 0); expect(y).toBeGreaterThan(5)
     }
+  })
+})
+
+describe('looking for updates', () => {
+  it('says what went wrong, and only blames the connection when it might be that', () => {
+    expect(whyNot('None of the fallback platforms `["darwin-aarch64-app", "darwin-aarch64"]` were found in the response `platforms` object')).toContain('still being prepared')
+    expect(whyNot('the platform `windows-x86_64` was not found in the response `platforms` object')).toContain('still being prepared')
+    expect(whyNot(new Error('error sending request for url'))).toContain('connection')
   })
 })

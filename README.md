@@ -66,7 +66,7 @@ Get the [latest release](https://github.com/poopy-pants/kamer-app/releases/lates
 
 **The first time on a Mac,** it won't open because Kamer isn't registered with Apple. Drag it to Applications, open it, click **Done**, then go to **System Settings → Privacy & Security**, scroll down and click **Open Anyway**.
 
-**Updates.** When there's a new version, Kamer shows a small bar with **Update and restart**. Your plans stay as they are. You can turn this off in Settings.
+**Updates.** When there's a new version, Kamer shows a small bar with **Update and restart**. Your plans stay as they are. Settings shows which version you have, and has a button to check right away. You can turn the automatic check off there.
 
 ## Keyboard
 
@@ -92,7 +92,7 @@ npm test              # check the geometry and fit rules
 npm run app           # Mac: build the newest version and put it in Applications
 npm run dmg           # Mac: a DMG to pass on
 npm run tauri build   # an installer for this computer (needs the signing key)
-npm run release       # new version: GitHub builds all three platforms
+npm run release       # new version: GitHub builds all three platforms, then shows the release
 ```
 
 Releases are signed, so installed copies only accept updates that really come from here. The key isn’t in this repository; GitHub Actions reads it from the `TAURI_SIGNING_PRIVATE_KEY` secret.

@@ -1,6 +1,8 @@
 import { useEffect, useRef, useState } from 'react'
 import { Download, X } from 'lucide-react'
 import { read, write } from '../model/plans'
+import { create } from 'zustand'
+import { whyNot } from '../model/updates'
 import { flush, useStore } from '../store'
 
 /**
@@ -15,6 +17,8 @@ const IDLE: Doing = { progress: null, size: null, error: null }
 
 export const isDesktop = typeof window !== 'undefined' && '__TAURI_INTERNALS__' in window
 const CHECK_EVENT = 'kamer:check-updates'
+/** What came of asking, for Settings: it says so where you pressed the button. */
+export const useAsked = create<{ asking: boolean; note: string }>(() => ({ asking: false, note: '' }))
 /** Ask GitHub right now and say what it found (the button in Settings). */
 export const checkForUpdatesNow = () => window.dispatchEvent(new Event(CHECK_EVENT))
 
@@ -25,17 +29,19 @@ export function UpdatePrompt() {
     if (!isDesktop) return
     let gone = false
     const ask = async (byHand: boolean) => {
-      const { say } = useStore.getState(); if (busy.current) return
+      if (busy.current || useAsked.getState().asking) return
+      const say = (note: string) => useAsked.setState({ note }); if (byHand) useAsked.setState({ asking: true, note: '' })
       try {
         const { check } = await import('@tauri-apps/plugin-updater'), u = await check({ timeout: 15000 })
         if (gone) return
-        if (!u) { if (byHand) { const { getVersion } = await import('@tauri-apps/api/app'); say(`Kamer ${await getVersion()} is the latest version.`) } return }
+        if (!u) { if (byHand) say('You have the latest version.'); return }
         if (!byHand && read('kamer:later', '') === u.version) return
         setDoing(IDLE); setFound(u)
+        if (byHand && useStore.getState().dialog === 'settings') useStore.getState().set({ dialog: null }) // the bar that offers it is behind that
       } catch (e) {
         console.warn('Looking for updates failed:', e) // by itself it stays quiet: you may just be offline
-        if (byHand && !gone) say('Kamer couldn’t reach GitHub. Check your connection and try again.')
-      }
+        if (byHand && !gone) say(whyNot(e))
+      } finally { if (byHand) useAsked.setState({ asking: false }) }
     }
     const t = window.setTimeout(() => { if (useStore.getState().prefs.autoUpdate) void ask(false) }, 5000), byHand = () => void ask(true)
     window.addEventListener(CHECK_EVENT, byHand)

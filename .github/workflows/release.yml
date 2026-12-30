@@ -9,7 +9,28 @@ permissions:
   contents: write
 
 jobs:
+  # The release stays hidden until every installer is in it, so nobody is offered one that's half there.
+  prepare:
+    runs-on: ubuntu-latest
+    outputs:
+      id: ${{ steps.release.outputs.id }}
+    steps:
+      - name: Start a hidden release
+        id: release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          hidden() { gh api "repos/$REPO/releases?per_page=100" --jq "[.[] | select(.tag_name == \"$TAG\")][0].id // empty"; }
+          id=$(hidden)
+          if [ -z "$id" ]; then
+            id=$(gh api -X POST "repos/$REPO/releases" -f tag_name="$TAG" -f name="Kamer $TAG" -f body="Download the installer for your operating system below." -F draft=true --jq .id)
+          fi
+          echo "id=$id" >> "$GITHUB_OUTPUT"
+
   publish-tauri:
+    needs: prepare
     strategy:
       fail-fast: false
       matrix:
@@ -78,9 +99,27 @@ jobs:
         with:
           # latest.json is what the app reads on launch to find out whether a newer version exists
           includeUpdaterJson: true
+          # into the hidden release; the tag goes into latest.json's download links
+          releaseId: ${{ needs.prepare.outputs.id }}
           tagName: ${{ github.ref_name }}
-          releaseName: 'Kamer ${{ github.ref_name }}'
-          releaseBody: 'Download the installer for your operating system below.'
-          releaseDraft: false
-          prerelease: false
           args: ${{ matrix.args }}
+
+  # Only once all three are done. If one failed the release stays hidden, and comes out when that one is run again.
+  show:
+    needs: [prepare, publish-tauri]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check that everything is in it, then show it
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE: repos/${{ github.repository }}/releases/${{ needs.prepare.outputs.id }}
+          REPO: ${{ github.repository }}
+        run: |
+          list=$(gh api "$RELEASE/assets?per_page=100" --jq '.[] | select(.name == "latest.json") | .id')
+          if [ -z "$list" ]; then echo "::error::latest.json is missing, so the app couldn't update itself to this."; exit 1; fi
+          gh api -H "Accept: application/octet-stream" "repos/$REPO/releases/assets/$list" > latest.json
+          for os in darwin-aarch64 darwin-x86_64 windows-x86_64 linux-x86_64; do
+            jq -e --arg os "$os" '.platforms[$os].url and .platforms[$os].signature' latest.json > /dev/null || { echo "::error::There's no update for $os in this release."; exit 1; }
+          done
+          if grep -q untagged- latest.json; then echo "::error::latest.json has links that stop working once the release is shown."; exit 1; fi
+          gh api -X PATCH "$RELEASE" -F draft=false -f make_latest=true --jq .html_url
