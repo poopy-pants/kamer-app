@@ -17,8 +17,8 @@ import { isStructure, mayItem, mayOpening, mayTool, seen } from './model/modes'
 import type { Mode } from './model/modes'
 import { mend, emptyPlan, keepPlan, lastPlan, read, write } from './model/plans'
 
-export interface Prefs { unit: Unit; theme: 'dark' | 'light'; magnet: boolean; lockWalls: boolean; dims: boolean; wallT: number; autoUpdate: boolean; library: boolean; panel: 'show' | 'auto'; sort: 'type' | 'room'; mode: Mode; ghosts: boolean; space: boolean; names: boolean; joined: boolean; wallKind: 'in' | 'out' | 'yard'; seats: boolean; tall: boolean; /** how much of a split view the plan gets */ splitAt: number; /** the app's icon while it's open. Yellow is the one it's installed with. */ icon: 'yellow' | 'light' | 'orange' | 'navy' }
-const defaults: Prefs = { unit: 'cm', theme: 'dark', magnet: true, lockWalls: false, dims: true, wallT: 11, autoUpdate: true, library: true, panel: 'show', sort: 'type', mode: 'all', ghosts: true, space: true, names: true, joined: false, wallKind: 'in', seats: true, tall: false, splitAt: 0.5, icon: 'yellow' }
+export interface Prefs { unit: Unit; theme: 'dark' | 'light'; magnet: boolean; lockWalls: boolean; dims: boolean; wallT: number; autoUpdate: boolean; library: boolean; panel: 'show' | 'auto'; sort: 'type' | 'room'; mode: Mode; ghosts: boolean; space: boolean; /** say when something doesn't fit */ warn: boolean; names: boolean; wallKind: 'in' | 'yard'; /** which edge of a wall you're measuring as you draw */ measure: 'in' | 'out'; seats: boolean; tall: boolean; /** how much of a split view the plan gets */ splitAt: number; /** the app's icon while it's open. Yellow is the one it's installed with. */ icon: 'yellow' | 'light' | 'orange' | 'navy' }
+const defaults: Prefs = { unit: 'cm', theme: 'dark', magnet: true, lockWalls: false, dims: true, wallT: 11, autoUpdate: true, library: true, panel: 'show', sort: 'type', mode: 'all', ghosts: true, space: true, warn: true, names: true, wallKind: 'in', measure: 'in', seats: true, tall: false, splitAt: 0.5, icon: 'yellow' }
 
 interface State {
   plan: Plan; geo: Geo; past: Plan[]; future: Plan[]
@@ -37,7 +37,7 @@ interface State {
   walkAt: Pt | null
   /** the sort of ground that's drawn next */
   ground: string
-  focusLen: number
+  focusLen: number; /** which side's length it is */ focusNear: boolean
   /** the side panel is out for now, though it isn't set to stay */
   peek: boolean
   calc: boolean
@@ -101,7 +101,7 @@ export const useStore = create<State>((set, get) => {
   const plan = first ?? emptyPlan()
   return {
     plan, geo: solve(plan), past: [], future: [], sel: null, tool: 'select', view: '2d', split: false, cam: { x: 0, y: 0, k: 1 },
-    prefs: { ...defaults, ...read('kamer:prefs', {}), panel: 'show' /* there every time you start, hidden only until next time */ }, mine: read('kamer:mine', []), dialog: first ? null : 'new', editing: null, toast: null, carry: null, hint: null, gap: null, kitchen: null, walkAt: null, ground: 'brick', focusLen: 0, peek: false, calc: false, beside: null, held: false, tour: null, end: null, walking: false, apart: false, section: 'Seating',
+    prefs: { ...defaults, ...read('kamer:prefs', {}), panel: 'show' /* there every time you start, hidden only until next time */ }, mine: read('kamer:mine', []), dialog: first ? null : 'new', editing: null, toast: null, carry: null, hint: null, gap: null, kitchen: null, walkAt: null, ground: 'brick', focusLen: 0, focusNear: true, peek: false, calc: false, beside: null, held: false, tour: null, end: null, walking: false, apart: false, section: 'Seating',
     set: (p) => set({ ...((p.sel || p.tool) && !p.gap ? { gap: null } : {}), ...allowed(p, get()) }),
     setPrefs: (p) => { const prefs = { ...get().prefs, ...p }; write('kamer:prefs', prefs); set({ prefs }) },
     setMine: (mine) => { write('kamer:mine', mine); set({ mine }) },
@@ -152,6 +152,10 @@ export const panesOf = (p: Plan, ids: string[] | null): Layout[] => {
   const all = [...picked, ...rest].slice(0, 4); return ids?.length ? all : all.sort((a, b) => p.layouts.indexOf(a) - p.layouts.indexOf(b))
 }
 export const gridOf = (n: number) => ({ cols: n > 1 ? 2 : 1, rows: n > 2 ? 2 : 1 })
+/** Where picture i of n goes, in columns and rows. The last of three stands in the middle of its row. */
+export const cellOf = (n: number, i: number) => ({ col: n === 3 && i === 2 ? 0.5 : i % gridOf(n).cols, row: Math.floor(i / gridOf(n).cols) })
+/** Which picture is at a spot, given as a part of the whole width and height. -1 beside the last of three. */
+export const paneAt = (n: number, x: number, y: number) => { const { cols, rows } = gridOf(n); return Array.from({ length: n }, (_, i) => cellOf(n, i)).findIndex((c) => x * cols >= c.col && x * cols < c.col + 1 && Math.floor(y * rows) === c.row) }
 export function toggleBeside() {
   const { plan, beside, set, say, prefs } = S()
   if (beside) return set({ beside: null })

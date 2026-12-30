@@ -21,6 +21,7 @@ const Card = memo(function Card({ p }: { p: Preset }) {
     <div className="group relative">
       <button className="flex w-full flex-col rounded-[14px] p-1.5 text-left hover:bg-hover" aria-pressed={held} style={{ touchAction: 'none', boxShadow: held ? 'inset 0 0 0 2px var(--tape)' : undefined }}
         onPointerDown={(e) => { (document.activeElement as HTMLElement | null)?.blur?.(); if (e.button === 0) { e.preventDefault(); set({ sel: null, carry: { preset: p, sx: e.clientX, sy: e.clientY, live: false } }) } }}
+        onClick={(e) => { const c = useStore.getState().carry; if (e.detail && !c?.held) set({ sel: null, carry: { preset: p, sx: e.clientX, sy: e.clientY, live: true, held: true } }) }} // in case the press itself went to closing a suggestion or leaving the search box
         onKeyDown={(e) => { if (e.key === 'Enter') addSomewhere(p, { x: 0, y: 0 }) }}>
         <span className="relative mb-1.5 grid aspect-[4/3] w-full place-items-center overflow-hidden rounded-[10px] p-2" style={{ background: 'var(--thumb)' }}>{isPicture(p.kind) || LAMPS.has(p.kind) ? <span className="absolute inset-2"><Front i={{ ...p, ...p.opt }} /></span> : <svg viewBox={`${-m / 2} ${-m / 2} ${m} ${m}`} className="h-full w-full" aria-hidden><g strokeWidth={m / 150}>{seat && places(p, seat, n).map((q, k) => <g key={k} transform={`translate(${q.x} ${q.y}) rotate(${q.rot})`}><Shape i={seat} /></g>)}<Shape i={{ ...p, ...p.opt }} /></g></svg>}</span>
         <span className="line-clamp-2 text-[12px] font-medium leading-tight">{p.name}</span>
@@ -50,7 +51,7 @@ export function Library() {
   return (
     <aside inert={!shown} className={`glass absolute bottom-4 left-[76px] top-[76px] flex w-[272px] flex-col rounded-[20px] transition-[transform,opacity,visibility] duration-200 ease-out ${shown ? '' : 'invisible -translate-x-6 opacity-0'}`} aria-label={build ? 'Stairs and pillars' : 'Furniture'}>
       <div className="p-3 pb-2">
-        <label className="relative block"><Search size={15} className="absolute left-3 top-[10px] text-muted" /><input className="field !rounded-full !pl-9" placeholder={`Search ${all.length} items`} aria-label="Search furniture" value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') { setQ(''); e.currentTarget.blur() } }} /></label>
+        <label className="relative block"><Search size={15} className="absolute left-3 top-[10px] text-muted" /><input className="field !rounded-full !pl-9" placeholder={`Search ${all.length} items`} aria-label="Search furniture" autoComplete="off" autoCorrect="off" autoCapitalize="off" spellCheck={false} value={q} onChange={(e) => setQ(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Escape') { setQ(''); e.currentTarget.blur() } }} /></label>
       </div>
       {!build && <div className="mx-3 mb-2 flex rounded-full bg-hover p-0.5" role="tablist" aria-label="Sort furniture">
         {([['type', 'By type'], ['room', 'By room']] as const).map(([m, name]) => <button key={m} role="tab" aria-selected={sort === m} className="pill !h-7 flex-1 !text-[12px]" data-on={sort === m} onClick={() => { setPrefs({ sort: m }); setOpen(m === 'type' ? 'Seating' : kind ?? 'Lounge') }}>{name}</button>)}

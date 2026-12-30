@@ -4,10 +4,10 @@ import { chairsAt, isTable, mostSeats, seatFor, seatsOf, tuckMost } from './seat
 import { fitRoom } from './beside'
 import { cutOut } from './spaces'
 import { addLoop, addRound, addWall, bendWall, closeGap, gapAt, slot, aimWall, nodeAt, setRoom, stretchWall } from './edit'
-import { carryWall, detachWall, fuse, isCorner, isLoose, pullEnd, removeWalls, skewWalls, slideWall, straighten } from './joints'
+import { facesOf, joinedTo, makeKind, steady, carryWall, detachWall, fuse, isCorner, isLoose, pullEnd, removeWalls, skewWalls, slideWall, straighten } from './joints'
 import { add, angleOf, dist, solve, sub, toSegment } from './geometry'
 import { mend, emptyPlan, ell, examplePlan, fromPreset, isPlan, rect } from './plans'
-import { stackAt, stackOf, backToWall, drawOrder, findIssues, findTight, gaps, lift, magnet, perchHeight, putOver, putUnder } from './fit'
+import { stackAt, stackOf, backToWall, drawOrder, findIssues, findTight, gaps, lift, magnet, perchHeight, putOver, putUnder, worth } from './fit'
 import { fmt, parse } from './units'
 import { CATALOG, others } from './catalog'
 import { partsOf } from './parts'
@@ -25,6 +25,7 @@ import { drapes, hangPast, ribbon, track } from './curtains'
 import { stairPlan, STAIRS, stairWalls, stepsOf, walkLine } from './stairs'
 import { finishOf, MATERIALS, pieceOf } from './floors'
 import { wallColour } from './paint'
+import { tagBox, tagsOf } from '../canvas/Drawing'
 import { blocked, footing, groundOf, stride } from './walk'
 import { addStorey, below, duplicateStorey, moveStorey, elevation, goTo, here, removeStorey, rescale, stairwells, storeys } from './storeys'
 
@@ -337,6 +338,14 @@ describe('patios with steps, areas and names', () => {
     for (let k = 0; k < 330; k++) { at = stride(g, at, { x: 0, y: -2 }, h); h = footing(g, at, h) } expect(h).toBe(0)
   })
   it('names move off the furniture', () => { const poly = rect(0, 0, 400, 300), home = { x: 200, y: 150 }; expect(labelSpot(poly, home, 80, 40, [])).toBe(home); const s = labelSpot(poly, home, 80, 40, [rect(100, 80, 200, 140)])!; expect(s).not.toBeNull(); expect(s.x < 60 || s.x > 340 || s.y < 60 || s.y > 240).toBe(true); expect(labelSpot(poly, home, 80, 40, [rect(0, 0, 400, 300)])).toBeNull() })
+  it('no warnings about what you say is fine', () => {
+    const g = solve(room(400, 300)), a = { ...fromPreset('King bed', 200, 150), id: 'a' } as Item, b = { ...a, id: 'b', x: 230 }, c = { ...a, id: 'c', x: 0 }, n = (l: Item[], on = true) => worth(findIssues(l, g), l, on).map((i) => i.id + (i.other ?? ''))
+    expect(n([a, b]).length).toBeGreaterThan(0); expect(n([{ ...a, fine: true }, b])).not.toContain('ab'); expect(n([c]).length).toBeGreaterThan(0); expect(n([{ ...c, fine: true }])).toEqual([]); expect(n([a, b, c], false)).toEqual([])
+  })
+  it('a room is named in its middle, and beside the bed when that stands there', () => {
+    const p = room(400, 300), g = solve(p), bed = { ...fromPreset('King bed', 200, 150), id: 'b' } as Item, one = (l: Item[], k = 1) => tagsOf(g, [], l, k, false)[0]
+    expect(one([]).at).toEqual(g.rooms[0].label); const t = one([bed]), q = tagBox(t, 1); expect(t.covered).toBeFalsy(); expect(findIssues([bed, { ...bed, id: 'n', z: 0, rot: 0, x: t.at.x, y: t.at.y, w: q.x1 - q.x0, d: q.y1 - q.y0 }], g).some((i) => i.other)).toBe(false); expect(one([], 0.05).covered).toBe(true)
+  })
   it('named areas belong to their floor', () => { const p = room(); p.zones = [{ id: 'z', name: 'TV room', pts: sq }]; addStorey(p, true); expect(p.zones).toBeUndefined(); goTo(p, storeys(p)[0].id); expect(p.zones).toHaveLength(1); expect(isPlan({ ...p, zones: [{ id: 1 }] })).toBe(false) })
   it('a kitchen can take part of a wall', () => { const g = solve(room(700, 400)), r = g.rooms[0], n = sidesOf(r).findIndex((s) => Math.abs(s.a.y) < 1 && Math.abs(s.b.y) < 1), l = fitKitchen(g, r, n, [], WISHES, [150, 520]).items; expect(l.reduce((s, i) => s + i.w, 0)).toBeCloseTo(370, 0); expect(Math.min(...l.map((i) => i.x - i.w / 2))).toBeCloseTo(150, 0) })
 })
@@ -515,4 +524,54 @@ describe('standing on things', () => {
 })
 describe('lamps and bunk beds', () => {
   it('are in the list, and stay within their size', () => { for (const c of CATALOG.filter((q) => q.cat === 'Lamps' || /bunk|loft/i.test(q.name))) for (const p of partsOf({ ...c })) { const t = p.to ?? { x: p.x, y: p.y, z: p.z + p.h }; for (const q of [p, t]) { expect(Math.abs(q.x) + p.w / 2, c.name).toBeLessThan(c.w / 2 + 3); expect(Math.abs(q.y) + p.d / 2, c.name).toBeLessThan(c.d / 2 + 3) } expect(Math.max(p.z + p.h, t.z), c.name).toBeLessThan(c.h + 1) } expect(CATALOG.filter((q) => q.cat === 'Lamps').length).toBeGreaterThan(10) })
+})
+
+describe('measured walls', () => {
+  const run = (pts: [number, number][], flip: boolean, as?: 'in' | 'out', low?: number) => { const p = emptyPlan(); p.nodes = pts.map(([x, y], k) => ({ id: `n${k}`, x, y })); steady(p, () => { p.walls = pts.map((_, k) => ({ id: `w${k}`, a: `n${k}`, b: `n${(k + 1) % pts.length}`, t: 22, ...(flip ? { flip } : {}), ...(as ? { as } : {}), ...(low ? { low } : {}) })) }); return p }
+  const L: [number, number][] = [[0, 0], [600, 0], [600, 300], [300, 300], [300, 500], [0, 500]]
+  const box = (p: Plan) => { const q = solve(p).walls.flatMap((w) => w.quad); return [Math.min(...q.map((c) => c.x)), Math.min(...q.map((c) => c.y)), Math.max(...q.map((c) => c.x)), Math.max(...q.map((c) => c.y))].map((n) => Math.round(n * 10) / 10 + 0) }
+  const inner = (p: Plan) => solve(p).rooms[0].edges.map((e) => Math.round(e.len * 10) / 10).sort((a, b) => a - b)
+  it('typed on the inside stays the inside, and on the outside the outside', () => {
+    for (const pts of [L, [...L].reverse() as typeof L]) for (const flip of [true, false]) {
+      const a = run(pts, flip, 'in'); expect(inner(a)).toEqual([200, 300, 300, 300, 500, 600]); expect(box(a)).toEqual([-22, -22, 622, 522])
+      const b = run(pts, flip, 'out'); expect(box(b)).toEqual([0, 0, 600, 500]); expect(inner(b)).toEqual([200, 256, 256, 300, 456, 556])
+    }
+  })
+  it('a wall never jumps to its other side when a room closes', () => { for (const flip of [true, false]) { const p = run(L, flip); expect(box(p)).toEqual(flip === false ? [-22, -22, 622, 522] : [0, 0, 600, 500]) } })
+  it('garden walls round a house become house walls, standing where they stood', () => {
+    for (const flip of [true, false]) {
+      const p = run(L, flip, undefined, 180), was = box(p); expect(solve(p).rooms.length).toBe(0)
+      expect(joinedTo(p, 'w0', true).length).toBe(6); makeKind(p, joinedTo(p, 'w0', true), 'in', 22)
+      expect(solve(p).rooms.length).toBe(1); expect(box(p)).toEqual(was); const wide = inner(p); for (const w of p.walls) w.t = 11; expect(inner(p)).toEqual(wide); expect(p.walls.every((w) => w.t === 11 && !w.low)).toBe(true)
+    }
+  })
+  it('with inside walls joined on: all of it stays where it stands', () => {
+    for (const flip of [true, false]) for (const pick of [1, 5]) {
+      const p = run([[0, 0], [600, 0], [600, 500], [0, 500]], flip, undefined, 180), join = (a: Pt, b: Pt) => addWall(p, nodeAt(p, a, 0.5), nodeAt(p, b, 0.5), 11)
+      join({ x: 250, y: 0 }, { x: 250, y: 500 }); join({ x: 250, y: 200 }, { x: 600, y: 200 })
+      p.openings = [{ id: 'd', wall: p.walls.find((w) => w.low)!.id, kind: 'door', pos: 100, w: 81, h: 203, sill: 0 }]; const at = solve(p).openings[0].c, was = box(p), out = p.walls.filter((w) => w.low).map((w) => w.id), before = new Set(solve(p).walls.map((w) => [Math.min(...w.quad.map((c) => c.x)), Math.min(...w.quad.map((c) => c.y)), Math.max(...w.quad.map((c) => c.x)), Math.max(...w.quad.map((c) => c.y))].map((n) => Math.round(n)).join()))
+      expect(solve(p).rooms.length).toBe(0); if (pick === 1) makeKind(p, out, 'in', 22); else for (const id of out) makeKind(p, [id], 'in', 22)
+      const g = solve(p); expect(g.rooms.length).toBe(3); expect(box(p)).toEqual(was); expect(dist(g.openings[0].c, at)).toBeLessThan(22.1); const walls = (q: Plan) => solve(q).walls.map((w) => [Math.min(...w.quad.map((c) => c.x)), Math.min(...w.quad.map((c) => c.y)), Math.max(...w.quad.map((c) => c.x)), Math.max(...w.quad.map((c) => c.y))].map((n) => Math.round(n)).join()).sort(); expect(solve(p).walls.every((w) => Math.min(Math.abs(w.dir.x), Math.abs(w.dir.y)) < 1e-6)).toBe(true); for (const k of walls(p)) expect(before.has(k) || k.split(',').some((_, n) => [...before].some((m) => { const c = m.split(','); return c[n] === k.split(',')[n] && c[(n + 2) % 4] === k.split(',')[(n + 2) % 4] }))).toBe(true)
+      // 11 of wall between the two on the left and right, 44 round the outside when it was drawn along that
+      const w = flip ? 556 : 600, h = flip ? 456 : 500; expect(Math.round(g.rooms.reduce((n, r) => n + r.area, 0))).toBeCloseTo(w * h - 11 * h - 11 * (g.rooms.map((r) => { const xs = r.poly.map((q) => q.x); return [Math.min(...xs), Math.max(...xs) - Math.min(...xs)] }).sort((a, b) => b[0] - a[0])[0][1]), -1)
+    }
+  })
+  it('a corner of two walls has no gap in it, whichever sides their thickness is on', () => {
+    for (const f1 of [true, false]) for (const f2 of [true, false]) for (const top of [30, 60, 110, 160]) for (const far of [0, 5, 9]) {
+      const p = run([[0, 0], [200, 0], [200, 300], [0, 300]], false), join = (a: Pt, b: Pt, f: boolean) => { let id = ''; steady(p, () => { id = addWall(p, nodeAt(p, a, 0.5), nodeAt(p, b, 0.5), 11, f)! }); return id }
+      const h = join({ x: 0, y: 126 }, { x: 110, y: 126 }, f1); join({ x: top, y: 0 }, { x: 110 - far, y: 126 }, f2)
+      const whole = (n: number) => { const g = solve(p), c = { x: 110 - far, y: n }, hit = (q: Pt) => g.rooms.some((r) => inside(q, r.poly)) || g.walls.some((w) => inside(q, w.quad)); expect(g.rooms.length).toBe(2); expect(p.walls.length).toBe(8); for (let k = 0; k < 360; k += 7) for (const d of [2, 5, 9, 14]) expect(hit({ x: c.x + d * Math.cos(k), y: c.y + d * Math.sin(k) })).toBe(true) }
+      whole(126); slideWall(p, h, { x: 0, y: 25 }); steady(p, () => fuse(p, p.nodes.map((n) => n.id), h)); expect(p.walls.length).toBe(8)
+    }
+  })
+  it('each side of a wall has its own size, and either can be set', () => {
+    const p = run(L, false, 'in'); expect(facesOf(solve(p), 'w0').map((f) => Math.round(f.len))).toEqual([600, 644]); expect(facesOf(solve(p), 'w2').map((f) => Math.round(f.len))).toEqual([300, 300])
+    const out = facesOf(solve(p), 'w0')[1].len; stretchWall(p, 'w0', 700 - out); expect(facesOf(solve(p), 'w0').map((f) => Math.round(f.len))).toEqual([656, 700])
+  })
+  it('curtains hang inside, whichever way the walls were drawn', () => {
+    for (const low of [undefined, 180]) for (const flip of [true, false]) {
+      const p = run(L, flip, undefined, low); p.openings = [{ id: 'o', wall: 'w0', kind: 'window', pos: 300, w: 120, h: 120, sill: 40, curtain: { style: 'curtain', open: 0.5 } }]
+      const g = solve(p), y = track(g.openings[0], p.openings[0].curtain!)[0].y; expect(y).toBeCloseTo(flip && low ? 30 : solve(p).walls[0].a.y + 8, 0); expect(y).toBeGreaterThan(5)
+    }
+  })
 })

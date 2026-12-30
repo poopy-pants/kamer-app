@@ -3,7 +3,7 @@ import { ArrowLeftRight, ChevronDown, Columns2, Copy, PencilLine, Plus, SquareSp
 import type { Layout } from '../model/types'
 import { uid } from '../model/types'
 import { bounds } from '../model/geometry'
-import { drawOrder, findIssues, findTight } from '../model/fit'
+import { drawOrder, findIssues, findTight, worth } from '../model/fit'
 import { below, stairwells } from '../model/storeys'
 import { flipLayout, layoutOf, showLayout, toggleBeside, useStore } from '../store'
 import { ItemShape, Rooms, Walls } from '../canvas/Drawing'
@@ -47,14 +47,14 @@ export function Layouts() {
 
 function Card({ l, close }: { l: Layout; close: () => void }) {
   const { plan, geo, prefs } = useStore(), { edit } = useStore.getState(), look = LOOKS_2D.light, on = l.id === plan.active, [name, setName] = useState(l.name)
-  const bad = useMemo(() => findIssues(l.items, geo, stairwells(below(plan))), [l.items, geo, plan]), tight = useMemo(() => (prefs.space ? findTight(l.items, geo).length : 0), [l.items, geo, prefs.space]), red = new Set(bad.flatMap((i) => [i.id, i.other ?? '']))
+  const bad = useMemo(() => worth(findIssues(l.items, geo, stairwells(below(plan))), l.items, prefs.warn), [l.items, geo, plan, prefs.warn]), tight = useMemo(() => (prefs.space ? worth(findTight(l.items, geo), l.items, prefs.warn).length : 0), [l.items, geo, prefs.space, prefs.warn]), red = new Set(bad.flatMap((i) => [i.id, i.other ?? '']))
   const b = bounds(geo, l.items) ?? { x: 0, y: 0, w: 400, h: 300 }, n = l.items.length
   return (
     <div className="rounded-[18px] bg-hover p-2.5" style={on ? { boxShadow: 'inset 0 0 0 2px var(--tape)' } : undefined}>
       <button className="block w-full overflow-hidden rounded-[12px]" aria-label={`Use ${l.name}`} style={{ background: 'var(--thumb)' }} onClick={() => { showLayout(l.id); close() }}><svg viewBox={`${b.x - 15} ${b.y - 15} ${b.w + 30} ${b.h + 30}`} className="pointer-events-none block h-[190px] w-full p-2"><Rooms geo={geo} k={0.1} at={l.id} />{l.items.filter((i) => i.h <= 3).map((i) => <ItemShape key={i.id} i={i} look={look} />)}<Walls geo={geo} look={look} />{drawOrder(l.items).map((i) => <ItemShape key={i.id} i={i} look={look} bad={red.has(i.id)} />)}</svg></button>
       <div className="mt-2 flex items-center gap-1"><input className="field !bg-transparent !px-1.5 font-medium" aria-label="Layout name" value={name} maxLength={40} onChange={(e) => setName(e.target.value)} onKeyDown={(e) => { e.stopPropagation(); if (e.key === 'Enter') e.currentTarget.blur() }} onBlur={() => { const t = name.trim(); if (!t) setName(l.name); else if (t !== l.name) edit((p) => { p.layouts.find((q) => q.id === l.id)!.name = t }) }} />
         {plan.layouts.length > 1 && <button className="icon !h-8 !w-8" title={`Delete ${l.name}`} aria-label={`Delete ${l.name}`} onClick={() => { useStore.getState().set({ sel: null }); edit((p) => { p.layouts = p.layouts.filter((q) => q.id !== l.id); if (p.active === l.id) p.active = p.layouts[0].id }) }}><Trash2 size={15} /></button>}</div>
-      <p className="px-1.5 text-[12px] text-muted">{n} {n === 1 ? 'item' : 'items'}. {bad.length ? <span className="text-warn">{bad.length} {bad.length === 1 ? 'doesn’t' : 'don’t'} fit.</span> : tight ? `${tight} tight.` : n ? 'Everything fits.' : ''}</p>
+      <p className="px-1.5 text-[12px] text-muted">{n} {n === 1 ? 'item' : 'items'}. {bad.length ? <span className="text-warn">{bad.length} {bad.length === 1 ? 'doesn’t' : 'don’t'} fit.</span> : tight ? `${tight} tight.` : n && prefs.warn ? 'Everything fits.' : ''}</p>
     </div>
   )
 }

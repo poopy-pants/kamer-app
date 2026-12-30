@@ -45,8 +45,9 @@ input[type='color']::-webkit-color-swatch-wrapper { padding: 6px; } input[type='
 kbd { font: 500 11px var(--font-sans); padding: 1px 6px; border-radius: 5px; background: rgb(var(--shade) / .1); color: var(--soft); }
 .tip { position: absolute; left: calc(100% + 12px); top: 50%; transform: translateY(-50%); padding: 5px 10px; border-radius: 8px; background: var(--ink); color: var(--panel); font-size: 12px; font-weight: 500; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .12s .25s; z-index: 50; }
 .has-tip:hover .tip, .has-tip :focus-visible ~ .tip { opacity: 1; }
+@keyframes ring { 0%, 50% { opacity: 1; } 25%, 75% { opacity: .15; } 100% { opacity: 0; } }
+.ring { animation: ring 1.4s ease-in-out .15s both; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; animation: none !important; } }
 .tip-up { position: absolute; left: 50%; top: calc(100% + 9px); transform: translateX(-50%); padding: 4px 9px; border-radius: 8px; background: var(--ink); color: var(--panel); font-size: 12px; font-weight: 500; white-space: nowrap; pointer-events: none; opacity: 0; transition: opacity .1s .2s; z-index: 50; }
 .has-tip-up:hover .tip-up, .has-tip-up :focus-visible ~ .tip-up { opacity: 1; }
 
-.name:hover rect { fill-opacity: 1; stroke: var(--tape); stroke-width: 2px; }

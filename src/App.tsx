@@ -49,6 +49,7 @@ function keys(e: KeyboardEvent) {
   // layouts: Alt and a number, or Cmd and Shift and a number (a Mac keeps some of those for its screenshots)
   const digit = /^(?:Digit|Numpad)([1-9])$/.exec(e.code)?.[1]
   if (digit && ((e.altKey && !cmd) || (cmd && e.shiftKey))) { e.preventDefault(); return s.prefs.mode === 'build' ? s.say('Layouts are furniture. Switch to Everything or Furniture.') : showLayout(Number(digit) - 1, true) }
+  if (!cmd && !e.altKey && k === 'x' && s.tool === 'wall') { e.preventDefault(); window.dispatchEvent(new Event('kamer:side')); return }
   if (!cmd && !e.altKey && k === 'x' && s.prefs.mode !== 'build') { e.preventDefault(); return flipLayout() }
   if (!cmd && !e.altKey && k === 'y') { e.preventDefault(); return toggleBeside() }
   // while comparing there's nothing to change, only to look at

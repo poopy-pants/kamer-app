@@ -6,13 +6,13 @@ import { RoundedBoxGeometry } from 'three/examples/jsm/geometries/RoundedBoxGeom
 import type { FloorLook, Item, Pt, Storey, Yard } from '../model/types'
 import { angleOf, norm360, dist, add, bounds, clamp, dot, gapOf, inside, rotate, solve, sub, toSegment, unit } from '../model/geometry'
 import type { Geo, OpeningGeo, WallGeo } from '../model/geometry'
-import { findIssues, footprint, leaves, magnet, nearestFace, perchHeight } from '../model/fit'
-import { canHang, drapes, hangPast, FABRICS, isCloth, ribbon, track } from '../model/curtains'
+import { findIssues, footprint, leaves, magnet, nearestFace, perchHeight, worth } from '../model/fit'
+import { canHang, drapes, hangPast, hangSide, FABRICS, isCloth, ribbon, track } from '../model/curtains'
 import { isStairs, stairWallsAt } from '../model/stairs'
 import { handrail, METAL, partsOf } from '../model/parts'
 import { createPortal } from 'react-dom'
 import { Shape } from './Drawing'
-import { addItem, landingSet, gridOf, lastAt, layoutOf, panesOf, patchItems, saysNumber, showLayout, withGroup, useItems, useStore } from '../store'
+import { addItem, landingSet, cellOf, gridOf, paneAt, lastAt, layoutOf, panesOf, patchItems, saysNumber, showLayout, withGroup, useItems, useStore } from '../store'
 import { LOOKS_2D } from './look'
 import { finishOf, materialOf, pieceOf } from '../model/floors'
 import type { Finish } from '../model/floors'
@@ -156,7 +156,7 @@ function build(plan: Storey, geo: Geo, items: Item[], dark: boolean, solid: bool
       if (q.o.curtain && canHang(q.o)) {
         const c = q.o.curtain, line = track(q, c), m = mat(hex(c.color, FABRICS[0]), false, c.style === 'sheer' ? 0.55 : 1), top = Math.min(H - 2, q.o.sill + q.o.h + (isCloth(c) ? 14 : 5)), foot = isCloth(c) ? (c.long || q.o.sill < 5 ? 2 : Math.max(2, q.o.sill - 14)) : 0
         // furniture standing against the window: the cloth hangs behind it where there's room, and stops above it where there isn't
-        const face = add(q.c, q.w.out, q.near), inward = { x: -q.w.out.x, y: -q.w.out.y }, near = q.band ? [] : items.filter((i) => i.h > 3 && i.kind !== 'art' && i.kind !== 'curtain' && dist(i, q.c) < q.o.w / 2 + 30 + Math.hypot(i.w, i.d) / 2).map((i) => ({ z: i.z, top: i.z + i.h, feet: footprint(i) }))
+        const hs = hangSide(q), face = add(q.c, q.w.out, hs.at), inward = hs.inward, near = q.band ? [] : items.filter((i) => i.h > 3 && i.kind !== 'art' && i.kind !== 'curtain' && dist(i, q.c) < q.o.w / 2 + 30 + Math.hypot(i.w, i.d) / 2).map((i) => ({ z: i.z, top: i.z + i.h, feet: footprint(i) }))
         const hang = (l: Pt[], half: number, z0: number, z1: number, mt: THREE.Material) => { for (const h of hangPast(l, half, z0, z1, face, inward, near)) full.add(prism(ribbon(h.line, half), h.z0, h.z1, mt)) }
         if (isCloth(c)) { for (const d of drapes(line, c.open)) hang(d, 0.5, foot, top - 2, m); hang(line, 1.4, top - 2, top, mat('#4b5058')) }
         else {
@@ -312,7 +312,7 @@ export function View3D() {
           const half = !!w.half && !s.walk && !tall; w.full.visible = !open && !half; w.low.visible = open; if (w.half) w.half.visible = half; w.on?.forEach((o) => { o.visible = !open && !half })
         }
         for (const d of marks.current.dots) d.at.scale.setScalar(((d.side === 'turn' ? 48 : 32) * Math.tan((cam.fov * Math.PI) / 360)) / h0)
-        const x = (i % cols) * w0, y = all.y - (Math.floor(i / cols) + 1) * h0
+        const c = cellOf(n, i), x = c.col * w0, y = all.y - (c.row + 1) * h0
         r.setViewport(x, y, w0, h0); r.setScissor(x, y, w0, h0); r.render(scene, cam)
       })
     }
@@ -402,7 +402,7 @@ export function View3D() {
     const me = here(plan), all = storeys(plan).filter((f) => walk || f.level <= me.level);     const drop = dropOf(plan), raised = (plan.yard ?? []).filter((q) => q.raised).map((q) => ({ poly: outline(q), top: topOf(q, drop) }))
     s.panes = shown.map((id) => { const root = new THREE.Group(), walls: WallView[] = []; all.forEach((f0, n) => {
       const now = f0.id === me.id, as = <T extends Storey>(q: T): T => (now ? { ...q, active: id } : q), f = as(f0), was0 = storeys(whole).find((q) => q.id === f.id), full = was0 && as(was0), pale = full && (now || walk) ? ghosts(mode, prefs.ghosts, itemsOf(full)) : []
-      const l = [...itemsOf(f), ...pale], hit = new Set(pale.length ? issuesIn(mode, findIssues(l, now ? geo : solve(f), stairwells(all[n - 1])), l).flatMap((q) => [q.id, q.other ?? '']) : [])
+      const l = [...itemsOf(f), ...pale], hit = new Set(pale.length ? worth(issuesIn(mode, findIssues(l, now ? geo : solve(f), stairwells(all[n - 1])), l), l, prefs.warn).flatMap((q) => [q.id, q.other ?? '']) : [])
       const y = (elevation(plan, f.level) + (apart && !walk ? n * 260 : 0)) * M
       const made = build(f, now ? geo : solve(f), itemsOf(f), prefs.theme === 'dark', !now && !apart, stairHoles(all[n - 1]), y, plan.outer, walk, n < all.length - 1, pale, hit, f.level ? 0 : drop, raised, !f.level, all[n - 1])
       if (f.trace?.in3d) {
@@ -517,6 +517,7 @@ export function View3D() {
     const only = () => useStore.getState().view === '3d', set = useStore.getState().set
     const mv = (e: PointerEvent) => {
       const c = useStore.getState().carry; if (!c) return
+      if (only() && !c.held && e.pointerType === 'mouse' && !e.buttons) return set({ carry: { ...c, live: true, held: true } })
       last.current = e; const live = c.live || Math.hypot(e.clientX - c.sx, e.clientY - c.sy) > 6; if (only() && live !== c.live) set({ carry: { ...c, live } })
       if (live) { const over = !!preview(); if (only()) setClient({ x: e.clientX, y: e.clientY, over }) }
     }
@@ -525,7 +526,7 @@ export function View3D() {
       const p = e.type === 'pointercancel' ? null : spot(e), near = !p && Math.hypot(e.clientX - c.sx, e.clientY - c.sy) < 40
       if (p && c.live) { set({ carry: null }); return addItem(c.preset, p, c.turn) }
       if (!only()) return // next to the plan, the plan sees to the rest
-      if (near && e.type !== 'pointercancel') { last.current = e; setClient({ x: e.clientX, y: e.clientY, over: false }); return set({ carry: { ...c, live: true, held: true } }) }
+      if (near && (e.type !== 'pointercancel' || e.pointerType === 'mouse')) { last.current = e; setClient({ x: e.clientX, y: e.clientY, over: false }); return set({ carry: { ...c, live: true, held: true } }) }
       set({ carry: null })
     }
     window.addEventListener('pointermove', mv); window.addEventListener('pointerup', end, true); window.addEventListener('pointercancel', end, true)
@@ -649,7 +650,7 @@ export function View3D() {
   /** From above, a double-click on a floor puts you down there. */
   const land = (e: React.MouseEvent) => {
     const s = st.current; if (!s || walk || (can && under(e).item)) return
-    const b0 = holder.current!.getBoundingClientRect(), { cols, rows } = gridOf(s.panes.length), b = { width: b0.width / cols, height: b0.height / rows, left: b0.left, top: b0.top }; b.left += Math.floor((e.clientX - b.left) / b.width) * b.width; b.top += Math.floor((e.clientY - b.top) / b.height) * b.height
+    const b0 = holder.current!.getBoundingClientRect(), { cols, rows } = gridOf(s.panes.length), b = { width: b0.width / cols, height: b0.height / rows, left: b0.left, top: b0.top }; const on = paneAt(s.panes.length, (e.clientX - b0.left) / b0.width, (e.clientY - b0.top) / b0.height); if (on < 0) return; const spot3 = cellOf(s.panes.length, on); b.left += spot3.col * b.width; b.top += spot3.row * b.height
     const ray = new THREE.Raycaster(); ray.setFromCamera(new THREE.Vector2(((e.clientX - b.left) / b.width) * 2 - 1, 1 - ((e.clientY - b.top) / b.height) * 2), s.cam)
     const at = ray.ray.intersectPlane(new THREE.Plane(new THREE.Vector3(0, 1, 0), -s.y), new THREE.Vector3()), p = at && { x: at.x / M, y: at.z / M }
     if (p && geo.rooms.some((r) => inside(p, r.poly))) { if (split) return useStore.setState({ walkAt: p, view: '3d' }); useStore.setState({ walkAt: p }); go(true) }

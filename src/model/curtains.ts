@@ -23,10 +23,12 @@ export function ribbon(line: Pt[], half: number): Pt[] {
   const side = (h: number) => line.map((p, k) => add(p, perp(unit(sub(line[Math.min(k + 1, line.length - 1)], line[Math.max(k - 1, 0)]))), h))
   return [...side(half), ...side(-half).reverse()]
 }
+/** Which face of the wall a curtain hangs on, and which way is into the room from there. */
+export const hangSide = (g: OpeningGeo) => ({ at: g.turned ? g.far : g.near, inward: g.turned ? g.w.out : { x: -g.w.out.x, y: -g.w.out.y } })
 /** Where a window's curtain hangs: just inside the room, a little wider than the window for cloth. */
 export function track(g: OpeningGeo, c: Curtain): Pt[] {
-  const base = g.band?.inner ?? [add(g.c, g.w.dir, -g.o.w / 2), add(g.c, g.w.dir, g.o.w / 2)].map((p) => add(p, g.w.out, g.near)), more = isCloth(c) ? 14 : 2
-  const line = base.map((p) => add(p, g.w.out, isCloth(c) ? -8 : -4)), a = unit(sub(line[0], line[1])), b = unit(sub(line[line.length - 1], line[line.length - 2]))
+  const { at, inward } = hangSide(g), base = (g.turned ? g.band?.outer : g.band?.inner) ?? [add(g.c, g.w.dir, -g.o.w / 2), add(g.c, g.w.dir, g.o.w / 2)].map((p) => add(p, g.w.out, at)), more = isCloth(c) ? 14 : 2
+  const line = base.map((p) => add(p, inward, isCloth(c) ? 8 : 4)), a = unit(sub(line[0], line[1])), b = unit(sub(line[line.length - 1], line[line.length - 2]))
   return [add(line[0], a, more), ...line.slice(1, -1), add(line[line.length - 1], b, more)]
 }
 /** The two halves of a pair of curtains, drawn back as far as they're open. */

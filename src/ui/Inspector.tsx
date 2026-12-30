@@ -1,13 +1,14 @@
 import { Shape } from '../canvas/Drawing'
-import { HANGINGS, Looks, OPENINGS, SIDES } from './Looks'
+import { HANGINGS, Looks, OPENINGS, SIDES, WALL_KINDS } from './Looks'
 import type { ReactNode } from 'react'
 import { AlertTriangle, Armchair, BrickWall, SquareDashed, Columns2, ArrowUpToLine, ChevronsRight, Group, Pin, Ungroup, ImageUp, Minus, Plus, Ruler, Spline, BookmarkPlus, Copy, FlipHorizontal2, Lock, LockOpen, RotateCcw, RotateCw, Trash2 } from 'lucide-react'
-import { useEffect, useMemo, useRef } from 'react'
+import { useEffect, useMemo, useRef, useState } from 'react'
 import type { Curtain, FloorLook, Item, Opening, OpeningKind } from '../model/types'
 import { uid } from '../model/types'
 import { add, angleOf, dist, inside, isBent, norm360, perp, sub } from '../model/geometry'
 import type { RoomGeo } from '../model/geometry'
-import { skewWalls, straighten } from '../model/joints'
+import { facesOf, joinedTo, kindOf as wallKind, makeKind, skewWalls, steady, straighten } from '../model/joints'
+import type { Face } from '../model/joints'
 import { aimWall, bendWall, closeGap, setRoom, settle, stretchWall, wallLen } from '../model/edit'
 import { ghosts, issuesIn, isStructure, mayItem } from '../model/modes'
 import type { Issue } from '../model/fit'
@@ -16,7 +17,7 @@ import { isPicture, picOf, PICS } from '../model/pics'
 import { Picture } from '../canvas/Drawing'
 import { tableSet } from '../model/seats'
 import { YardPanel, ZonePanel } from './Yard'
-import { stackOf, backToWall, findIssues, findTight, gaps } from '../model/fit'
+import { stackOf, backToWall, findIssues, findTight, gaps, worth } from '../model/fit'
 import { SWATCHES } from '../model/catalog'
 import { ELL } from '../model/parts'
 import { fmt, fmtArea } from '../model/units'
@@ -109,23 +110,33 @@ function Pile({ i, items }: { i: Item; items: Item[] }) {
   const u = useStore((s) => s.prefs.unit), set = useStore.getState().set, l = stackOf(i, items).slice(0, 7); if (l.length < 2) return null
   return <div><h3 className="mb-1.5 font-medium">In the same spot</h3><ul className="rounded-[14px] bg-hover p-1">{l.map((q) => <li key={q.id}><button aria-pressed={q === i} className={`flex w-full items-center gap-2 rounded-[10px] px-2 py-1.5 text-left ${q === i ? 'font-medium' : 'text-soft hover:bg-panel'}`} style={q === i ? { boxShadow: 'inset 0 0 0 2px var(--tape)' } : undefined} onClick={() => set({ sel: { type: 'item', ids: [q.id] } })}><span className="min-w-0 flex-1 truncate">{q.name}</span><span className="flex-none text-[11px] text-muted">{q.z > 0.5 ? `${fmt(q.z, u)} up` : 'On the floor'}</span></button></li>)}</ul><p className="mt-1.5 text-[12px] text-muted">On the plan, click the same spot again for the next one down.</p></div>
 }
+/** Chooses a piece of furniture and brings it into view, on the plan and in 3D. */
+function showItem(id: string, pick: boolean) {
+  if (pick) useStore.getState().set({ sel: { type: 'item', ids: [id] }, hint: null })
+  window.setTimeout(() => { const { view, split } = useStore.getState(); window.dispatchEvent(new CustomEvent('kamer:show', { detail: id })); if (pick && (view === '3d' || split)) window.dispatchEvent(new Event('kamer:focus')) }, 40)
+}
 export function Inspector() {
-  const { sel, plan, geo, prefs, focusLen, mine, tool, gap } = useStore(), items = useItems(), u = prefs.unit
+  const [group, setGroup] = useState<{ id: string; on: boolean } | null>(null)
+  const { sel, plan, geo, prefs, focusLen, focusNear, mine, tool, gap } = useStore(), items = useItems(), u = prefs.unit
   const { edit, set, setMine, say } = useStore.getState(), furnish = prefs.mode === 'furnish', build = prefs.mode === 'build'
   const all = layoutOf(plan).items, size = (cm: number) => fmt(cm, u)
-  const issues = useMemo(() => { const l = [...items, ...ghosts(prefs.mode, prefs.ghosts, all)]; return issuesIn(prefs.mode, findIssues(l, geo, stairwells(below(plan)), size), l) }, [items, all, prefs.mode, prefs.ghosts, geo, plan, u])
-  const tight = useMemo(() => { if (build || !prefs.space) return []; const red = new Set(issues.flatMap((i) => [i.id, i.other ?? ''])); return findTight(all, geo, size).filter((i) => !red.has(i.id) && mayItem(prefs.mode, all.find((q) => q.id === i.id)!)) }, [all, geo, issues, build, prefs.space, prefs.mode, u])
+  const issues = useMemo(() => { const l = [...items, ...ghosts(prefs.mode, prefs.ghosts, all)]; return worth(issuesIn(prefs.mode, findIssues(l, geo, stairwells(below(plan)), size), l), l, prefs.warn) }, [items, all, prefs.mode, prefs.ghosts, prefs.warn, geo, plan, u])
+  const tight = useMemo(() => { if (build || !prefs.space || !prefs.warn) return []; const red = new Set(issues.flatMap((i) => [i.id, i.other ?? ''])); return worth(findTight(all, geo, size), all).filter((i) => !red.has(i.id) && mayItem(prefs.mode, all.find((q) => q.id === i.id)!)) }, [all, geo, issues, build, prefs.space, prefs.warn, prefs.mode, u])
   useEffect(() => () => set({ hint: null, end: null }), [sel, set])
   // pointing at a message shows on the plan what it's about
   const point = (i: Issue) => ({ onPointerEnter: () => set({ hint: i }), onPointerLeave: () => set({ hint: null }), onFocus: () => set({ hint: i }), onBlur: () => set({ hint: null }) })
+  // these are called, not used as tags: a tag made in here would be a new one at every change, and a click on it would get lost
   /** One card for a whole message: the caution, what it is, and each thing it's about. */
-  const Alert = ({ title, list, max }: { title: string; list: Issue[]; max: number }) => <section className="overflow-hidden rounded-[16px]" style={{ background: 'color-mix(in srgb, var(--warn) 11%, transparent)', boxShadow: 'inset 0 0 0 1px color-mix(in srgb, var(--warn) 32%, transparent)' }}>
+  const Alert = ({ title, list, max, ids }: { title: string; list: Issue[]; max: number; ids?: string[] }) => <section className="overflow-hidden rounded-[16px]" style={{ background: 'color-mix(in srgb, var(--warn) 11%, transparent)', boxShadow: 'inset 0 0 0 1px color-mix(in srgb, var(--warn) 32%, transparent)' }}>
     <h3 className="flex items-center gap-2 px-3 pb-1.5 pt-3 text-[16px] font-semibold leading-tight text-warn"><AlertTriangle size={18} className="flex-none" />{title}</h3>
-    <ul className="px-1.5 pb-1.5">{list.slice(0, max).map((i, n) => <li key={n}><button className="w-full rounded-[11px] px-1.5 py-2 text-left hover:bg-hover" style={{ color: 'color-mix(in srgb, var(--warn) 55%, var(--ink))' }} aria-disabled={!items.some((q) => q.id === i.id)} onClick={() => { if (items.some((q) => q.id === i.id)) set({ sel: { type: 'item', ids: [i.id] } }) }} {...point(i)}><Bold bits={i.bits} /></button></li>)}{list.length > max && <li className="px-1.5 pb-1.5 text-[12px] text-muted">And {list.length - max} more</li>}</ul>
+    <ul className="px-1.5 pb-1.5">{list.slice(0, max).map((i, n) => <li key={n}><button className="w-full rounded-[11px] px-1.5 py-2 text-left hover:bg-hover" style={{ color: 'color-mix(in srgb, var(--warn) 55%, var(--ink))' }} title="Show it" onClick={() => showItem(i.id, items.some((q) => q.id === i.id))} {...point(i)}><Bold bits={i.bits} /></button></li>)}{list.length > max && <li className="px-1.5 pb-1.5 text-[12px] text-muted">And {list.length - max} more</li>}</ul>
+    {ids && <div className="px-3 pb-3"><button className="btn w-full !min-h-[30px] !text-[12px]" title={ids.length > 1 ? 'No more warnings about these' : 'No more warnings about this'} onClick={() => { patchItems(ids, () => ({ fine: true })); set({ hint: null }) }}>It’s fine like this</button></div>}
   </section>
-  const Tight = ({ id }: { id?: string }) => { const l = tight.filter((i) => !id || i.id === id); return l.length ? <Alert title="It’s tight" list={l} max={6} /> : null }
-  const Warn = ({ ids }: { ids?: string[] }) => { const l = issues.filter((i) => !ids || ids.includes(i.id) || (i.other && ids.includes(i.other))); return l.length ? <Alert title={ids ? 'It doesn’t fit' : l.length === 1 ? '1 thing doesn’t fit' : `${l.length} things don’t fit`} list={l} max={8} /> : null }
-  if (gap) { const close = (open: boolean) => { edit((p) => closeGap(p, gap, open)); const r = useStore.getState().geo.rooms.find((q) => inside(gap.at, q.poly)); set({ sel: r ? { type: 'room', ids: [r.key] } : null }); say(open ? 'The floor is in, and that side stays open.' : 'The floor is in.') }
+  /** Back again, for what you said was fine. */
+  const Fine = ({ of }: { of: Item[] }) => (prefs.warn && of.some((i) => i.fine) ? <Switch label="Warn me if it doesn’t fit" on={false} onSet={() => patchItems(of.map((i) => i.id), () => ({ fine: undefined }))} /> : null)
+  const Tight = ({ id }: { id?: string }) => { const l = tight.filter((i) => !id || i.id === id); return l.length ? Alert({ title: 'It’s tight', list: l, max: 6, ids: id ? [id] : undefined }) : null }
+  const Warn = ({ ids }: { ids?: string[] }) => { const l = issues.filter((i) => !ids || ids.includes(i.id) || (i.other && ids.includes(i.other))); return l.length ? Alert({ title: ids ? 'It doesn’t fit' : l.length === 1 ? '1 thing doesn’t fit' : `${l.length} things don’t fit`, list: l, max: 8, ids }) : null }
+  if (gap) { const close = (open: boolean) => { edit((p) => steady(p, () => closeGap(p, gap, open))); const r = useStore.getState().geo.rooms.find((q) => inside(gap.at, q.poly)); set({ sel: r ? { type: 'room', ids: [r.key] } : null }); say(open ? 'The floor is in, and that side stays open.' : 'The floor is in.') }
     return <Panel title="There’s no floor here yet" sub="A floor needs walls all the way round, and this space has a gap. The dotted line would close it."><button className="btn main w-full" onClick={() => close(false)}><BrickWall size={16} />Close it with a wall</button><button className="btn w-full" onClick={() => close(true)}><SquareDashed size={16} />Add the floor, no wall</button><button className="btn w-full" onClick={() => set({ gap: null })}>Leave it as it is</button></Panel> }
   if (tool === 'kitchen') return <KitchenPanel />
   if (sel?.type === 'zone') { const z = plan.zones?.find((q) => q.id === sel.ids[0]); return z ? <ZonePanel z={z} suggest={!build ? () => { useStore.getState().setPrefs({ library: true, sort: 'room' }); set({ section: kindOf(z.name) ?? 'Lounge' }) } : undefined} /> : null }
@@ -143,11 +154,11 @@ export function Inspector() {
       <Tool label="Delete" onClick={() => locked ? say('It’s locked. Unlock it first.') : removeSelected()}><Trash2 size={17} /></Tool>
     </div>
     const oneGroup = !!i.group && picked.every((p) => p.group === i.group), set = oneGroup ? tableSet(picked) : null
-    if (picked.length > 1) return <Panel title={set?.chairs.length ? set.table.name.replace(/, \d+ seats$/, '') : oneGroup ? `Group of ${picked.length}` : `${picked.length} items`} sub={oneGroup ? set?.chairs.length ? `With ${set.chairs.length} ${set.chairs.length === 1 ? 'chair' : 'chairs'}. Double-click one to change it on its own.` : 'Double-click one to change it on its own.' : 'They move and turn together while they’re chosen.'}>{actions}{set?.chairs.length ? <><ChairCount i={set.table} /><Variants i={set.table} /></> : null}<button className="btn w-full" onClick={oneGroup ? ungroupSelected : groupSelected}>{oneGroup ? <Ungroup size={16} /> : <Group size={16} />}{oneGroup ? 'Ungroup' : 'Keep together as a group'}</button><Colours value="" onSet={(c) => patchItems(ids, () => ({ color: c }))} /><Warn ids={ids} /></Panel>
+    if (picked.length > 1) return <Panel title={set?.chairs.length ? set.table.name.replace(/, \d+ seats$/, '') : oneGroup ? `Group of ${picked.length}` : `${picked.length} items`} sub={oneGroup ? set?.chairs.length ? `With ${set.chairs.length} ${set.chairs.length === 1 ? 'chair' : 'chairs'}. Double-click one to change it on its own.` : 'Double-click one to change it on its own.' : 'They move and turn together while they’re chosen.'}>{actions}{set?.chairs.length ? <><ChairCount i={set.table} /><Variants i={set.table} /></> : null}<button className="btn w-full" onClick={oneGroup ? ungroupSelected : groupSelected}>{oneGroup ? <Ungroup size={16} /> : <Group size={16} />}{oneGroup ? 'Ungroup' : 'Keep together as a group'}</button><Colours value="" onSet={(c) => patchItems(ids, () => ({ color: c }))} />{Warn({ ids })}{Fine({ of: picked })}</Panel>
     const one = (p: object) => patchItems([i.id], () => p), g = i.h > 3 ? gaps(i, geo, items) : []
     return (
       <Panel title={i.name} sub={`${fmt(i.w, u, false)} × ${fmt(i.d, u, false)} × ${fmt(i.h, u)}`}>
-        {actions}<Warn ids={ids} /><Tight id={i.id} />
+        {actions}{Warn({ ids })}{!issues.some((q) => q.id === i.id || q.other === i.id) && Tight({ id: i.id })}{Fine({ of: [i] })}
         <Row><Size label="Width" value={i.w} min={1} onSet={(w) => one({ w })} /><Size label="Depth" value={i.d} min={1} onSet={(d) => one({ d })} /><Size label="Height" value={i.h} min={0.5} max={600} onSet={(h) => one({ h })} /></Row>
         <Row><Angle label="Turned" value={i.rot} onSet={(rot) => one({ rot: norm360(rot) })} /><Size label="Off the floor" value={i.z} max={500} onSet={(z) => one({ z })} /></Row>
         <Pile i={i} items={items} />
@@ -166,6 +177,8 @@ export function Inspector() {
     const w = geo.byId.get(sel.ids[0]); if (!w) return null
     // one side for each room it's in, the longest. Standing free in a room it shows both its sides there
     const seen = geo.rooms.flatMap((r) => { const l = r.edges.filter((e) => e.wall === w.wall.id).sort((a, b) => dist(b.p, b.q) - dist(a.p, a.q)); return l.length ? [{ r, e: l[0], both: l.some((e) => e.forward !== l[0].forward) }] : [] })
+    const kind = wallKind(w.wall), many = group?.id === w.wall.id ? group.on : kind === 'yard', like = joinedTo(plan, w.wall.id, true), these = many ? like : [w.wall.id], sides = facesOf(geo, w.wall.id)
+    const sideName = (f: Face) => { const o = sides.find((q) => q !== f)!; if (f.room && !o.room) return f.room === 'the room' ? 'Inside' : `In ${f.room}`; if (!f.room && o.room) return 'Outside'; if (f.room && f.room !== 'the room' && f.room !== o.room) return `In ${f.room}`; return Math.abs(f.n.x) > Math.abs(f.n.y) ? (f.n.x > 0 ? 'Right side' : 'Left side') : f.n.y > 0 ? 'Bottom side' : 'Top side' }
     const change = (fn: (p: typeof plan) => void) => prefs.lockWalls ? say('The walls are locked. Press L to unlock them.') : edit(fn)
     const shown = seen[0]?.e.len ?? w.len, id = w.wall.id
     // the corner this wall makes with the one before it
@@ -187,13 +200,14 @@ export function Inspector() {
       </Panel>
     )
     return (
-      <Panel title={w.wall.low ? 'Boundary wall' : 'Wall'} sub={w.wall.low ? 'Outside, on the ground' : seen.length ? `Measured inside ${seen[0].r.name || 'the room'}` : 'Not part of a closed room yet'}>
-        <Row><Size label="Length" value={shown} min={5} focus={focusLen} onSet={(n) => change((p) => stretchWall(p, id, n - shown))} />
-          {other ? <Angle label="Corner" value={Math.abs(rel)} onSet={(n) => change((p) => { aimWall(p, id, oa! + (rel < 0 ? -n : n)); settle(p) })} /> : <Angle label="Angle" value={norm360(-angleOf(w.dir))} onSet={(n) => change((p) => { aimWall(p, id, -n); settle(p) })} />}</Row>
+      <Panel title={WALL_KINDS.find((q) => q.id === kind)!.name} sub={kind === 'yard' ? 'Low, around the garden. It doesn’t make rooms.' : undefined}>
+        <Row>{sides.map((f) => <Size key={String(f.near)} label={sideName(f)} value={f.len} min={5} focus={focusNear === f.near ? focusLen : 0} onSet={(n) => change((p) => stretchWall(p, id, n - f.len))} />)}</Row>
+        <p className="text-[12px] text-muted">Two sizes, because the wall is {fmt(w.wall.t, u)} thick. Type the one you measured.</p>
+        <Row>{other ? <Angle label="Corner" value={Math.abs(rel)} onSet={(n) => change((p) => { aimWall(p, id, oa! + (rel < 0 ? -n : n)); settle(p) })} /> : <Angle label="Angle" value={norm360(-angleOf(w.dir))} onSet={(n) => change((p) => { aimWall(p, id, -n); settle(p) })} />}
+          <Size label="Thickness" value={w.wall.t} min={2} max={100} onSet={(t) => change((p) => { for (const v of p.walls) if (these.includes(v.id)) v.t = t })} /></Row>
         {skewWalls(plan).some((v) => v.id === id) && <Skew n={1} />}
-        {seen.length > 1 && <p className="text-[12px] text-muted">On the other side, in {seen[1].r.name || 'the next room'}, it measures {fmt(seen[1].e.len, u)}.</p>}
-        <Size label="Thickness" value={w.wall.t} min={2} max={100} onSet={(t) => change((p) => { p.walls.find((v) => v.id === id)!.t = t })} />
-        {seen.length === 0 && <Switch label="Boundary wall" hint="Low, around the garden" on={!!w.wall.low} onSet={(on) => change((p) => { const v = p.walls.find((q) => q.id === id)!; if (on) v.low = 180; else delete v.low })} />}
+        <Looks label="Kind of wall" cols={2} list={WALL_KINDS} value={kind} onSet={(to) => { change((p) => makeKind(p, these, to, prefs.wallT)); if (!prefs.lockWalls) say(these.length > 1 ? `${these.length} walls changed. Undo brings them back.` : 'Changed. Undo brings it back.') }} />
+        {like.length > 1 && <Switch label={like.length === 2 ? 'Change both together' : `Change all ${like.length} together`} hint={`Every ${kind === 'yard' ? 'garden wall' : 'wall'} joined to this one, for kind and thickness`} on={many} onSet={(on) => setGroup({ id, on })} />}
         {!!w.wall.low && <Size label="Height" value={w.wall.low} min={10} max={500} onSet={(h) => change((p) => { p.walls.find((v) => v.id === id)!.low = h })} />}
         {seen.length !== 1 && <button className="btn w-full" onClick={() => change((p) => { const v = p.walls.find((q) => q.id === id)!; v.flip = !v.flip })}><FlipHorizontal2 size={16} />Thickness on the other side</button>}
         {painted}
@@ -264,9 +278,11 @@ export function Inspector() {
   if (!geo.walls.length && !items.length && !plan.yard?.length) return <Panel title="Nothing here yet" sub="Draw a room with the tools on the left, or trace a photo of a floor plan."><></></Panel>
   const total = geo.rooms.reduce((s, r) => s + r.area, 0)
   return (
-    <Panel title={build ? 'Structure' : issues.length || tight.length ? (plan.layouts.length > 1 ? layoutOf(plan).name : 'Your plan') : items.length ? 'Everything fits' : 'Add some furniture'} sub={build ? (!all.some((i) => !isStructure(i)) ? 'Walls, doors, windows and stairs' : prefs.ghosts ? 'The furniture shows faintly. It turns red where the building runs into it.' : 'The furniture is hidden, not gone.') : items.length ? `${items.length} ${items.length === 1 ? 'item' : 'items'} in ${layoutOf(plan).name}` : 'Click something in the list, then click where it goes.'}>
+    <Panel title={build ? 'Structure' : issues.length || tight.length ? (plan.layouts.length > 1 ? layoutOf(plan).name : 'Your plan') : items.length ? (prefs.warn ? 'Everything fits' : 'Your plan') : 'Add some furniture'} sub={build ? (!all.some((i) => !isStructure(i)) ? 'Walls, doors, windows and stairs' : prefs.ghosts ? 'The furniture shows faintly. It turns red where the building runs into it.' : 'The furniture is hidden, not gone.') : items.length ? `${items.length} ${items.length === 1 ? 'item' : 'items'} in ${layoutOf(plan).name}${prefs.warn && items.some((i) => i.fine) ? `, ${items.filter((i) => i.fine).length} without warnings` : ''}` : 'Click something in the list, then click where it goes.'}>
       {!furnish && geo.rooms.some((r) => r.area > 5000000) && <div className="rounded-[14px] bg-hover p-3"><p className="font-medium">These rooms are huge. Did you type millimetres?</p><p className="mt-1 text-[12px] text-soft">Sizes are being read as {{ cm: 'centimetres', m: 'metres', mm: 'millimetres', ft: 'feet' }[u]}. Fixing it makes the walls ten times smaller and switches to millimetres.</p><button className="btn main mt-3 w-full" onClick={() => { edit((p) => rescale(p, 0.1)); useStore.getState().setPrefs({ unit: 'mm' }); requestAnimationFrame(() => window.dispatchEvent(new Event('kamer:fit'))) }}>Yes, fix the sizes</button></div>}
-      <Warn /><Tight />
+      {Warn({})}{Tight({})}
+      {issues.length + tight.length > 0 && <button className="-mt-2 w-full rounded-[10px] py-1.5 text-[12px] text-muted hover:bg-hover hover:text-ink" onClick={() => { useStore.getState().setPrefs({ warn: false }); set({ hint: null }) }}>Turn warnings off</button>}
+      {!prefs.warn && all.length > 0 && <Switch label="Warn when things don’t fit" on={false} onSet={(warn) => useStore.getState().setPrefs({ warn })} />}
       {!furnish && skewWalls(plan).length > 0 && <Skew n={skewWalls(plan).length} />}
       {build && all.some((i) => !isStructure(i)) && <Switch label="Show the furniture faintly" on={prefs.ghosts} onSet={(ghosts) => useStore.getState().setPrefs({ ghosts })} />}
       {!build && items.length > 0 && <button className="btn w-full" onClick={() => set({ dialog: 'compare' })}><Columns2 size={16} />{plan.layouts.length > 1 ? 'Compare layouts' : 'Try another layout'}</button>}

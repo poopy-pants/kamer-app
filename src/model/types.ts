@@ -8,7 +8,11 @@ export interface Wall { id: string; a: string; b: string; t: number; flip?: bool
   /** paint on the right and left sides, going from a to b, when it isn't the room's */
   paintR?: string; paintL?: string
   /** a wall in the garden: how high it is, in cm. It stands on the ground outside and makes no room. */
-  low?: number }
+  low?: number
+  /** drawn and not part of a room yet: its line was measured along what will be the inside or the outside. Gone once a room settles it. */
+  as?: 'in' | 'out'
+  /** its thickness stays on the side flip says, also when that's the side the room is on */
+  held?: boolean }
 export type OpeningKind = 'door' | 'double' | 'sliding' | 'arch' | 'window'
 /** open: 0 is closed, 1 is all the way open. long: down to the floor. */
 export interface Curtain { style: 'curtain' | 'sheer' | 'blind' | 'slats'; color?: string; open: number; long?: boolean }
@@ -28,6 +32,8 @@ export interface Item extends Pt {
   id: string; kind: string; name: string
   w: number; d: number; h: number; z: number; rot: number; color: string
   flip?: boolean; locked?: boolean
+  /** it's meant to be like this: no warnings about it */
+  fine?: boolean
   /** other items this one has been told to go under, or on top of */
   under?: string[]; over?: string[]
   /** a table: how far its chairs are pushed in under it, in cm */

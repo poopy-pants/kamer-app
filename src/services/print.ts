@@ -28,7 +28,7 @@ export function page(plan: Plan, f: ReturnType<typeof printable>[number], paper:
   const step = scale <= 25 ? 50 : scale <= 100 ? 100 : 500, bar = step * cm, x0 = w - EDGE - bar * 4, y0 = hh - EDGE - 5
   const svg = renderToStaticMarkup(h('svg', { xmlns: 'http://www.w3.org/2000/svg', width: w * 8, height: hh * 8, viewBox: `0 0 ${w} ${hh}` },
     h('rect', { width: w, height: hh, fill: '#ffffff' }),
-    h('svg', { x: EDGE, y: EDGE, width: aw, height: ah, viewBox: `${vx} ${vy} ${vw} ${vh}` }, drawing(f.geo, f.items, cm / 0.25, unit, f.yards, f.s.zones, f.s.level ? 0 : dropOf(plan), undefined, false)),
+    h('svg', { x: EDGE, y: EDGE, width: aw, height: ah, viewBox: `${vx} ${vy} ${vw} ${vh}` }, drawing(f.geo, f.items, cm / 0.25, unit, f.yards, f.s.zones, f.s.level ? 0 : dropOf(plan))),
     h('path', { d: `M${EDGE} ${hh - EDGE - FOOT + 2}H${w - EDGE}`, stroke: '#23262c', strokeWidth: 0.25 }),
     T(EDGE, hh - EDGE - 7, 4.6, plan.name, { fontWeight: 600 }),
     T(EDGE, hh - EDGE - 2, 3, [many ? f.s.name : '', layout, `1:${scale} on ${paper}`, new Date().toLocaleDateString(undefined, { day: 'numeric', month: 'long', year: 'numeric' })].filter(Boolean).join(', ')),

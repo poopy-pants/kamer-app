@@ -87,6 +87,8 @@ export interface Issue { id: string; other?: string; text: string; bits: string[
 const words = (t: TemplateStringsArray, ...v: string[]) => { const bits = t.flatMap((s, k) => (k < v.length ? [s, v[k]] : [s])); return { bits, text: bits.join('') } }
 const ending = (w: ReturnType<typeof words>, end: string) => ({ bits: [...w.bits.slice(0, -1), w.bits[w.bits.length - 1] + end], text: w.text + end })
 /** wells: the holes that stairs from the floor below come up through. */
+/** Leaves out what you've said is fine as it is. on: whether to say anything at all. */
+export const worth = (issues: Issue[], items: Item[], on = true) => { if (!on) return []; const fine = new Set(items.filter((i) => i.fine).map((i) => i.id)); return fine.size ? issues.filter((i) => !fine.has(i.id) && !(i.other && fine.has(i.other))) : issues }
 export function findIssues(items: Item[], geo: Geo, wells: Pt[][] = [], size = (cm: number) => `${cm} cm`): Issue[] {
   const out: Issue[] = [], feet = new Map(items.map((i) => [i.id, footprint(i)]))
   const deep = (a: Pt[][], b: Pt[][]) => Math.max(...a.map((p) => Math.max(...b.map((q) => overlap(p, q)))))

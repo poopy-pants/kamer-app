@@ -58,6 +58,8 @@ export interface WallGeo {
   /** a, b, then the far face back again */
   quad: Pt[]
   between: boolean
+  /** how many of its sides have a room joined up to them */
+  rooms: number
 }
 /** One wall of a room, seen from inside. at: the middle of it, and which way it runs there. */
 export interface RoomEdge { curved?: boolean; at: Pt; run: Pt; wall: string; forward: boolean; p: Pt; q: Pt; len: number }
@@ -68,7 +70,7 @@ export interface RoomGeo {
   found?: boolean
 }
 /** w is the wall where the opening is. On a curved wall that's a straight line touching the curve; host is the piece it's on. */
-export interface OpeningGeo { o: Opening; w: WallGeo; host: WallGeo; c: Pt; near: number; far: number; band?: { inner: Pt[]; outer: Pt[] } }
+export interface OpeningGeo { /** the room is on the side the thickness is on, so curtains go there */ turned?: boolean; o: Opening; w: WallGeo; host: WallGeo; c: Pt; near: number; far: number; band?: { inner: Pt[]; outer: Pt[] } }
 /** walls: every straight piece. byId: whole walls, a curved one with its full outline. */
 export interface Geo { walls: WallGeo[]; byId: Map<string, WallGeo>; rooms: RoomGeo[]; openings: OpeningGeo[]; nodes: Map<string, PlanNode> }
 
@@ -122,7 +124,7 @@ export function solve(plan: Pick<Plan, 'nodes' | 'walls' | 'openings' | 'rooms'>
   }
   const sideOf = (w: Wall): 1 | -1 => {
     const s = roomSides.get(w.id)
-    if (s?.size === 1) return s.has(1) ? -1 : 1
+    if (s?.size === 1 && !w.held) return s.has(1) ? -1 : 1
     return w.flip ? 1 : -1
   }
 
@@ -140,14 +142,13 @@ export function solve(plan: Pick<Plan, 'nodes' | 'walls' | 'openings' | 'rooms'>
       const nd = fromAngle(next.ang), nout = perp(sub(nodes.get(next.w.b)!, nodes.get(next.w.a)!))
       const ns = sideOf(next.w), no = unit({ x: nout.x * ns, y: nout.y * ns })
       const facing = Math.sign(cross(nd, no)) === -turn
-      if (!facing && g > 180) return 0
       const hit = meet(add(at, out, w.t), away, facing ? add(at, no, next.w.t) : at, nd)
       // two walls nearly in one line meet far away, if at all: there they just end, instead of growing a spike
       const e = hit ? dot(sub(hit, at), away) : 0; return Math.abs(g - 180) < 25 && Math.abs(e) > Math.max(w.t, next.w.t) ? 0 : clamp(e, -4 * w.t, L)
     }
     const o0 = end(w.a, a, dir), o1 = L - end(w.b, b, { x: -dir.x, y: -dir.y })
     return {
-      start: w.start, total: w.total, curved: w.curved, wall: w.src, a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, dir, len: L, out, side, o0, o1, between: (roomSides.get(w.id)?.size ?? 0) !== 1,
+      start: w.start, total: w.total, curved: w.curved, wall: w.src, a: { x: a.x, y: a.y }, b: { x: b.x, y: b.y }, dir, len: L, out, side, o0, o1, between: (roomSides.get(w.id)?.size ?? 0) !== 1, rooms: roomSides.get(w.id)?.size ?? 0,
       quad: [a, b, add(add(a, dir, o1), out, w.t), add(add(a, dir, o0), out, w.t)].map((p) => ({ x: p.x, y: p.y })),
     }
   })
@@ -217,6 +218,16 @@ export function solve(plan: Pick<Plan, 'nodes' | 'walls' | 'openings' | 'rooms'>
       if (lo <= far + 1 && hi >= near - 1) { near = Math.min(near, lo); far = Math.max(far, hi); if (v.wall.id !== w.wall.id && !v.wall.low && !w.wall.low) v.between = w.between = true }
     }
     openings.push({ o, w, host: w, c, near, far })
+  }
+  // Curtains go in the room. Where there's none, inside whatever the walls go round: walls meant for the garden may still stand round a house.
+  let round: Pt[][] | undefined
+  for (const g of openings) {
+    if (!g.o.curtain) continue
+    const at = (v: number) => add(g.c, g.w.out, v), here = at(g.near - 8), there = at(g.far + 8), room = (q: Pt) => rooms.some((r) => inside(q, r.poly))
+    if (room(here)) continue
+    if (room(there)) { g.turned = true; continue }
+    round ??= enclosed(geos).map((s) => s.poly)
+    if (!round.some((q) => inside(here, q)) && round.some((q) => inside(there, q))) g.turned = true
   }
   return { walls: geos, byId, rooms, openings, nodes: real }
 }

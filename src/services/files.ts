@@ -93,15 +93,16 @@ export const usePhoto = (file: File) => tell(async () => {
 })
 
 /** A floor drawn for paper: light colours, sizes and all. k is how many screen pixels a cm would be, for the size of the writing. */
-export function drawing(geo: Geo, items: Item[], k: number, unit: Unit, yards: Yard[] = [], zones: Zone[] = [], drop = 0, show: { names: boolean; dims: boolean } = useStore.getState().prefs, beside = true) {
+export function drawing(geo: Geo, items: Item[], k: number, unit: Unit, yards: Yard[] = [], zones: Zone[] = [], drop = 0, show: { names: boolean; dims: boolean } = useStore.getState().prefs) {
   const look = { ...LOOKS_2D.light, bg: '#ffffff' }
-  return h(Fragment, null, h(Yards, { list: yards, k: 1, drop }), h(Rooms, { geo, k: 1 }), h(Zones, { list: zones, k: 1, look }), items.filter((i) => i.h <= 3).map((i) => h(ItemShape, { key: i.id, i, look })), h(Walls, { geo, look }), drawOrder(items).map((i) => h(ItemShape, { key: i.id, i, look })), show.names ? h(Names, { tags: tagsOf(geo, zones, items, k, beside, show.dims, yards), k, look, unit }) : null, show.dims ? h(Sizes, { geo, k, look, unit }) : null)
+  const tags = show.names ? tagsOf(geo, zones, items, k, show.dims, yards) : []
+  return h(Fragment, null, h(Yards, { list: yards, k: 1, drop }), h(Rooms, { geo, k: 1 }), h(Zones, { list: zones, k: 1, look }), items.filter((i) => i.h <= 3).map((i) => h(ItemShape, { key: i.id, i, look })), h(Walls, { geo, look }), h(Names, { tags: tags.filter((t) => !t.covered), k, unit }), drawOrder(items).map((i) => h(ItemShape, { key: i.id, i, look })), show.dims ? h(Sizes, { geo, k, look, unit }) : null, h(Names, { tags: tags.filter((t) => t.covered), k, unit, strong: true }))
 }
 /** The plan as a drawing on white, sizes and all. */
 export function planSvg(): { svg: string; w: number; h: number } | null {
   const { plan: whole, prefs } = useStore.getState(), plan = seenPlan(prefs.mode, whole), geo = solve(plan), items = layoutOf(plan).items, yards = yardsOf(plan), b = bounds(geo, [...items, ...corners(yards)])
   if (!b) return null
-  const k = Math.min(2.4, 2000 / Math.max(b.w, b.h)), pad = (prefs.names ? 130 : 50) / k
+  const k = Math.min(2.4, 2000 / Math.max(b.w, b.h)), pad = 50 / k
   const w = Math.round((b.w + pad * 2) * k), hh = Math.round((b.h + pad * 2) * k)
   const body = h(Fragment, null, h('rect', { x: b.x - pad, y: b.y - pad, width: b.w + pad * 2, height: b.h + pad * 2, fill: '#ffffff' }), drawing(geo, items, k, prefs.unit, yards, plan.zones, dropOf(plan)))
   return { svg: renderToStaticMarkup(h('svg', { xmlns: 'http://www.w3.org/2000/svg', width: w, height: hh, viewBox: `${b.x - pad} ${b.y - pad} ${b.w + pad * 2} ${b.h + pad * 2}` }, body)), w, h: hh }

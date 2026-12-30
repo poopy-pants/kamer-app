@@ -1,5 +1,6 @@
 import type { Plan, Pt, Wall } from './types'
 import { uid } from './types'
+import type { Geo } from './geometry'
 import { add, angleOf, cross, dist, dot, fromAngle, isBent, meet, perp, solve, sub, toSegment, unit } from './geometry'
 import { addWall, cut, holding, settle } from './edit'
 
@@ -57,8 +58,103 @@ function relay(p: Plan, id: string, q: Pt, d: Pt) {
   land(p, w, 'a', on, d); land(p, w, 'b', on, d)
   if (w.a === w.b || dot(sub(node(p, w.b), node(p, w.a)), d) < 5) Object.assign(p, was)
 }
+/** Moves the lines of walls sideways, each by its own amount. What they're joined to stays in its own line: a wall where that can't be is left alone, and out of the map. */
+function shiftLines(p: Plan, by: Map<string, Pt>) {
+  holding(p, () => {
+    const round = (w: Wall) => { // the circle a curved wall is part of
+      const a = node(p, w.a), b = node(p, w.b), n = perp(way(p, w)), half = dist(a, b) / 2, h = w.bend! * dist(a, b), mid = add({ x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, n, h); return { mid, c: add(mid, n, -(half * half + h * h) / (2 * h)) }
+    }
+    const lineAt = (w: Wall, n: string) => {
+      const q = node(p, n), s = by.get(w.id); if (!isBent(w)) return { q: s ? add(q, s) : { x: q.x, y: q.y }, d: way(p, w) }
+      const { mid, c } = round(w), u = unit(sub(q, c)); return { q: s ? add(q, u, Math.sign(dot(s, sub(mid, c))) * Math.hypot(s.x, s.y)) : { x: q.x, y: q.y }, d: perp(u) }
+    }
+    const mids = new Map(p.walls.filter((w) => isBent(w) && by.has(w.id)).map((w) => { const { mid } = round(w); return [w.id, add(mid, by.get(w.id)!)] }))
+    let spots: [string, Pt][] = []
+    for (let again = true; again; ) {
+      again = false; spots = []
+      for (const n of new Set(p.walls.filter((w) => by.has(w.id)).flatMap((w) => [w.a, w.b]))) {
+        const l = at(p, n).map((w) => ({ w, ...lineAt(w, n) })), m = l.find((x) => by.has(x.w.id))!, o = l.reduce((x, y) => (Math.abs(cross(y.d, m.d)) > Math.abs(cross(x.d, m.d)) ? y : x))
+        const to = (Math.abs(cross(o.d, m.d)) > 0.05 && meet(m.q, m.d, o.q, o.d)) || m.q
+        if (l.every((x) => Math.abs(cross(sub(to, x.q), x.d)) < 0.01)) spots.push([n, to]); else { for (const x of l) by.delete(x.w.id); again = true; break }
+      }
+    }
+    for (const [n, to] of spots) Object.assign(node(p, n), { x: to.x, y: to.y })
+    for (const [id, mid] of mids) { if (!by.has(id)) continue; const w = p.walls.find((v) => v.id === id); if (w) { const a = node(p, w.a), b = node(p, w.b); w.bend = dot(sub(mid, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }), perp(way(p, w))) / dist(a, b) } }
+  })
+}
+/** Joining a wall close to the end of another leaves a piece sticking out that's shorter than the walls are thick. That's not a wall: the two make a corner. */
+function dropStubs(p: Plan, where: (node: string, tip: string) => boolean) {
+  for (const w of [...p.walls]) {
+    if (isBent(w) || p.openings.some((o) => o.wall === w.id)) continue
+    for (const [tip, n] of [[w.a, w.b], [w.b, w.a]]) {
+      if (!loose(p, tip, w.id) || !where(n, tip)) continue
+      const o = at(p, n, w.id), d = way(p, w); if (dist(node(p, tip), node(p, n)) > Math.max(w.t, ...o.map((v) => v.t)) + 4) continue
+      if (o.some((v) => !isBent(v) && Math.abs(cross(way(p, v), d)) < 0.01) && o.some((v) => !isBent(v) && !alongside(p, v, d))) { p.walls = p.walls.filter((v) => v !== w); break }
+    }
+  }
+}
+/**
+ * Changes walls without their thickness jumping to the other side when a room opens or closes: every wall stays where it
+ * stands. One that was drawn along its outside goes inwards from there, so the size that was typed is the size it gets.
+ */
+export function steady(p: Plan, change: () => void) {
+  keepSides(p); for (const w of p.walls) delete w.held
+  const old = new Set(p.nodes.map((n) => n.id))
+  change()
+  dropStubs(p, (n, tip) => !old.has(n) && old.has(tip))
+  const g = solve(p), by = new Map<string, Pt>()
+  for (const w of p.walls) {
+    const q = g.byId.get(w.id); if (!q?.rooms) continue
+    if (q.rooms === 1 && w.as) { const side = w.as === 'out' ? -q.side : q.side; if (side === 1) w.flip = true; else delete w.flip }
+    if (q.rooms === 1 && q.side !== (w.flip ? 1 : -1)) by.set(w.id, { x: -q.out.x * w.t, y: -q.out.y * w.t })
+    delete w.as
+  }
+  if (!by.size) return keepSides(p)
+  // the line goes to the room's side where that fits what it's joined to. Otherwise only the thickness is held where it is
+  const all = [...by.keys()], was = structuredClone(p.nodes), bends = p.walls.map((w) => w.bend), pos = p.openings.map((o) => o.pos)
+  shiftLines(p, by)
+  if (solve(p).rooms.length !== g.rooms.length) { p.nodes = was; p.walls.forEach((w, k) => { if (bends[k] !== undefined) w.bend = bends[k] }); p.openings.forEach((o, k) => { o.pos = pos[k] }); by.clear() }
+  for (const w of p.walls) if (all.includes(w.id)) { if (!by.has(w.id)) w.held = true; else for (const o of p.openings) if (o.wall === w.id) o.swing = !o.swing } // the line changes faces, and the door still opens the way it did
+  keepSides(p)
+}
+/** The walls one is joined to, one after the other, and itself. like: only through walls of the same kind. */
+export function joinedTo(p: Plan, id: string, like = false): string[] {
+  const got = new Set([id]), todo = [wall(p, id)], same = (v: Wall, w: Wall) => !like || (kindOf(v) === kindOf(w))
+  while (todo.length) { const w = todo.pop()!; for (const v of p.walls) if (!got.has(v.id) && same(v, w) && [v.a, v.b].some((n) => n === w.a || n === w.b)) { got.add(v.id); todo.push(v) } }
+  return [...got]
+}
+export type WallKind = 'in' | 'yard'
+export const kindOf = (w: Pick<Wall, 'low'>): WallKind => (w.low ? 'yard' : 'in')
+/** Makes walls another kind. A garden wall that becomes an ordinary one gets the ordinary thickness. Where there's a room, its inside stays the size it is. */
+export function makeKind(p: Plan, ids: string[], kind: WallKind, thin: number) {
+  const on = p.walls.filter((w) => ids.includes(w.id) && kindOf(w) !== kind)
+  steady(p, () => { for (const w of on) { delete w.as; if (kind === 'yard') w.low ??= 180; else delete w.low } })
+  if (kind === 'in') for (const w of on) w.t = thin
+}
+
+/** One side of a wall: how long it is there, from corner to corner. near: the side its line is on. */
+export interface Face { near: boolean; len: number; at: Pt; n: Pt; room?: string }
+export function facesOf(geo: Geo, id: string): Face[] {
+  const w = geo.byId.get(id); if (!w || w.curved) return []
+  return [true, false].map((near): Face => {
+    const n = near ? { x: -w.out.x, y: -w.out.y } : w.out
+    const e = geo.rooms.flatMap((r) => r.edges.filter((q) => q.wall === id && dot(perp(q.run), n) > 0).map((q) => ({ r, q }))).sort((a, b) => b.q.len - a.q.len)[0]
+    if (e) return { near, len: e.q.len, at: e.q.at, n, room: e.r.name || 'the room' }
+    // nothing on this side: from corner to corner, less what another wall covers
+    let lo = near ? 0 : w.o0, hi = near ? w.len : w.o1
+    const on = add(add(w.a, w.out, near ? 0 : w.wall.t), n, 0.4), spans = geo.walls.filter((v) => v.wall.id !== id).flatMap((v) => {
+      let a = -Infinity, b = Infinity; const turn = Math.sign(v.quad.reduce((s, p, k) => s + cross(p, v.quad[(k + 1) % v.quad.length]), 0))
+      for (let k = 0; k < v.quad.length; k++) { const p = v.quad[k], d = unit(sub(v.quad[(k + 1) % v.quad.length], p)), f = cross(d, sub(on, p)) * turn, s = cross(d, w.dir) * turn; if (Math.abs(s) < 1e-6) { if (f < 0) return [] } else if (s > 0) a = Math.max(a, -f / s); else b = Math.min(b, -f / s) }
+      return b - a > 0.1 ? [[a, b]] : []
+    })
+    for (let k = 0; k < spans.length; k++) for (const [a, b] of spans) { if (a < lo + 0.5 && b > lo) lo = Math.min(b, hi); if (b > hi - 0.5 && a < hi) hi = Math.max(a, lo) }
+    return { near, len: hi - lo, at: add(add(w.a, w.dir, (lo + hi) / 2), w.out, near ? 0 : w.wall.t), n }
+  })
+}
+
 /** Slides a wall sideways. */
-export function slideWall(p: Plan, id: string, by: Pt) { holding(p, () => { keepSides(p); const w = wall(p, id); relay(p, id, add(node(p, w.a), by), way(p, w)) }) }
+export function slideWall(p: Plan, id: string, by: Pt) { steady(p, () => slide(p, id, by)) }
+function slide(p: Plan, id: string, by: Pt) { holding(p, () => { const me = wall(p, id); dropStubs(p, (n) => n === me.a || n === me.b); keepSides(p); const w = wall(p, id); relay(p, id, add(node(p, w.a), by), way(p, w)) }) }
 
 export interface Pull { /** how close counts as there, in cm */ reach: number; step: number; free?: boolean }
 interface Catch { t: number; join: (p: Plan, w: Wall, end: End) => void }
@@ -90,7 +186,8 @@ export function isCorner(p: Plan, id: string, end: End) { const w = wall(p, id),
  * Pulls one end of a wall. At a plain corner both walls slide along, so everything stays square. Anywhere else only this
  * wall changes: it gets longer or shorter in its own line and joins what it meets. A loose end can be turned as well.
  */
-export function pullEnd(p: Plan, id: string, end: End, to: Pt, how: Pull) {
+export function pullEnd(p: Plan, id: string, end: End, to: Pt, how: Pull) { steady(p, () => pull(p, id, end, to, how)) }
+function pull(p: Plan, id: string, end: End, to: Pt, how: Pull) {
   const w = wall(p, id), n = w[end], others = at(p, n, id)
   if (isBent(w) || (others.length && others.every(isBent))) return holding(p, () => { Object.assign(node(p, n), { x: to.x, y: to.y }) })
   if (isCorner(p, id, end)) return holding(p, () => { keepSides(p); const o = others[0], dw = way(p, w), dv = way(p, o); relay(p, id, to, dw); if (p.walls.some((v) => v.id === o.id)) relay(p, o.id, to, dv) })
@@ -112,7 +209,8 @@ export function pullEnd(p: Plan, id: string, end: End, to: Pt, how: Pull) {
 /** Nothing holds on to it, so it can go anywhere. */
 export const isLoose = (p: Plan, id: string) => { const w = wall(p, id); return loose(p, w.a, id) && loose(p, w.b, id) }
 /** Moves a wall that isn't joined to anything. Its ends join what they come close to. */
-export function carryWall(p: Plan, id: string, by: Pt, how: Pull) {
+export function carryWall(p: Plan, id: string, by: Pt, how: Pull) { steady(p, () => carry(p, id, by, how)) }
+function carry(p: Plan, id: string, by: Pt, how: Pull) {
   const w = wall(p, id); for (const n of [w.a, w.b]) Object.assign(node(p, n), add(node(p, n), by))
   if (how.free || isBent(w)) return
   const d = way(p, w), back = { x: -d.x, y: -d.y }, L = dist(node(p, w.a), node(p, w.b)), thick = Math.max(0, ...p.walls.filter((q) => q.id !== id).map((q) => q.t))
@@ -126,7 +224,8 @@ export function carryWall(p: Plan, id: string, by: Pt, how: Pull) {
   settle(p)
 }
 /** Lets go of everything it's joined to. */
-export function detachWall(p: Plan, id: string) {
+export function detachWall(p: Plan, id: string) { steady(p, () => detach(p, id)) }
+function detach(p: Plan, id: string) {
   keepSides(p); const w = wall(p, id), was = [w.a, w.b]
   for (const e of ['a', 'b'] as const) if (!loose(p, w[e], id)) w[e] = put(p, node(p, w[e]))
   fuse(p, was)
@@ -149,7 +248,8 @@ export function fuse(p: Plan, nodes: string[], keep?: string) {
   }
 }
 /** Takes walls away. What they were joined to closes up into whole walls again. */
-export function removeWalls(p: Plan, ids: string[]) {
+export function removeWalls(p: Plan, ids: string[]) { steady(p, () => remove(p, ids)) }
+function remove(p: Plan, ids: string[]) {
   keepSides(p); const ends = p.walls.filter((w) => ids.includes(w.id)).flatMap((w) => [w.a, w.b])
   p.walls = p.walls.filter((w) => !ids.includes(w.id)); settle(p); fuse(p, [...new Set(ends)])
 }

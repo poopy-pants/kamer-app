@@ -6,16 +6,18 @@
 
 ## What it does
 
-**Will it fit?** Anything that overlaps, goes into a wall or blocks a door turns red, and Kamer says by how much. It also tells you when something fits but there's too little space to open it, sit down or get into bed.
+**Will it fit?** Anything that overlaps, goes into a wall or blocks a door turns red, and Kamer says by how much. It also tells you when something fits but there's too little space to open it, sit down or get into bed. Click a warning to go to that piece. Happy with it anyway? Say it's fine for that piece, or turn the warnings off.
 
 New here? Kamer shows you round the first time. You can see that again under **Tutorial** in the plan menu.
 
 ### Draw your home
 
-- **Rooms to your exact sizes.** Drag out a rectangle, start from an L or a round room, or draw wall by wall: type a length, press Tab, type the angle, press Enter. Sizes are measured inside the room, the way you'd hold a tape measure.
+- **Rooms to your exact sizes.** Drag out a rectangle, start from an L or a round room, or draw wall by wall: type a length, press Tab, type the angle, press Enter. Measure along the inside or the outside of the wall: the yellow line is the edge you're measuring, and `X` puts the thickness on the other side.
 - **Rooms snap together.** Start anywhere on a wall that's there and the new room lines up with it and shares it.
-- **Inside, outer and boundary walls,** each with its own thickness. Two clicks draw one, it can end anywhere, and it can be curved.
+- **Both sides of a wall have their own size.** Click a wall to see them, and type the one you measured.
+- **Walls, corner by corner.** Click where each one ends and the next carries on from there. It stops by itself when it meets another wall, or press Esc. Garden walls are low and make no rooms, and you can change one kind into the other later. Set how thick a wall is, one at a time or all of them together, or curve it.
 - **Walls you can change later.** Pull an end and it runs on until it meets another wall. Slide a wall, and what it's joined to stays straight. Detach one to move it somewhere else, and straighten the ones that ended up slightly skew.
+- **Names on the floor.** Each room's name and size stand in the middle of it, or in the nearest open spot between the furniture. They fade while you draw or move something. Double-click one to change it.
 - **Doors and windows** of every sort, on curved walls too, with curtains and blinds that open as far as you like.
 - **Up to four floors.** The one below shows faintly while you draw, and stairs cut their own opening, with a railing around it. Stairs come in seven styles, with railings or walls, and Kamer works out the steps.
 - **Trace a photo.** Lay a photo of a floor plan under your drawing, drag along one wall you know the length of, and draw over it.

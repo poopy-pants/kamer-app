@@ -2,7 +2,7 @@ import { memo } from 'react'
 import { areaOf, heart, outline, stepCount, stepsDown } from '../model/yard'
 import { labelSpot } from '../model/labels'
 import type { FloorLook, Item, Unit, Yard, Zone } from '../model/types'
-import { add, dot, gapOf, inside, sub, unit } from '../model/geometry'
+import { angleOf, add, dot, gapOf, inside, sub, unit } from '../model/geometry'
 import type { Geo, OpeningGeo, RoomEdge } from '../model/geometry'
 import { footprint, leaves, overlap } from '../model/fit'
 import { picOf } from '../model/pics'
@@ -10,6 +10,7 @@ import { ELL, grips, mix, partsOf, ROUND } from '../model/parts'
 import { isStairs, walkLine } from '../model/stairs'
 import { fmt, fmtArea } from '../model/units'
 import { hex, PLASTER, wallColour } from '../model/paint'
+import { facesOf } from '../model/joints'
 import { canHang, drapes, FABRICS, isCloth, track } from '../model/curtains'
 import { finishId, finishOf, pieceOf } from '../model/floors'
 import type { Finish } from '../model/floors'
@@ -77,11 +78,15 @@ function Opening({ g, look, floor }: { g: OpeningGeo; look: Look; floor: string 
   const line = { stroke: look.wall, strokeWidth: 1.6, fill: 'none', vectorEffect: 'non-scaling-stroke' as const }
   const L = (a: { x: number; y: number }, b: { x: number; y: number }, p = {}) => <line x1={a.x} y1={a.y} x2={b.x} y2={b.y} {...line} {...p} />
   const mid = (g.near + g.far) / 2
+  // the wall's outline stops at a doorway, and its two ends are marked, so you see where you can walk through
+  const way = o.kind !== 'window', step = mix(floor, '#6b4a2e', 0.42), faces = g.band ? [g.band.inner, g.band.outer] : [[along(-h, g.near), along(h, g.near)], [along(-h, g.far), along(h, g.far)]]
   const cu = o.curtain && canHang(o) ? o.curtain : null, hung = cu ? track(g, cu) : null, cloth = hex(cu?.color, FABRICS[0])
   return (
     <g data-opening={o.id}>
       {cu && hung && (isCloth(cu) ? drapes(hung, cu.open) : [hung]).map((l, k) => <g key={k} opacity={cu.style === 'sheer' ? 0.7 : 1}><path d={curve(l)} fill="none" stroke={mix(cloth, '#000000', 0.45)} strokeWidth={isCloth(cu) ? 3.4 : 5.4} strokeLinejoin="round" /><path d={curve(l)} fill="none" stroke={cloth} strokeWidth={isCloth(cu) ? 2 : 4} strokeLinejoin="round" /></g>)}
-      <path d={gap} fill={o.kind === 'window' ? look.bg : floor} />
+      <path d={gap} fill={way ? step : look.bg} />
+      {way && faces.map((f, n) => <path key={n} d={curve(f)} fill="none" stroke={step} strokeWidth={6} vectorEffect="non-scaling-stroke" />)}
+      {way && [0, faces[0].length - 1].map((n) => <g key={n}>{([['#15181d', 5], [look.wall === '#e9ebef' ? '#ffffff' : look.wall, 1.5]] as const).map(([c, w2]) => <line key={c} x1={faces[0][n].x} y1={faces[0][n].y} x2={faces[1][n].x} y2={faces[1][n].y} stroke={c} strokeWidth={w2} strokeLinecap="square" vectorEffect="non-scaling-stroke" />)}</g>)}
       {o.kind === 'window' && g.band && <><path d={curve(g.band.inner)} {...line} /><path d={curve(g.band.outer)} {...line} /><path d={curve(g.band.inner.map((p, k) => ({ x: (p.x + g.band!.outer[k].x) / 2, y: (p.y + g.band!.outer[k].y) / 2 })))} {...line} stroke={look.glass} strokeWidth={3} /></>}
       {o.kind === 'window' && !g.band && <>{L(along(-h, g.near), along(h, g.near))}{L(along(-h, g.far), along(h, g.far))}{L(along(-h, mid), along(h, mid), { stroke: look.glass, strokeWidth: 3 })}</>}
       {o.kind === 'sliding' && <>{L(along(-h, mid - 1.6), along(h * 0.08, mid - 1.6), { stroke: look.glass, strokeWidth: 3 })}{L(along(-h * 0.08, mid + 1.6), along(h, mid + 1.6), { stroke: look.glass, strokeWidth: 3 })}</>}
@@ -89,8 +94,8 @@ function Opening({ g, look, floor }: { g: OpeningGeo; look: Look; floor: string 
       {leaves(g).map((l, k) => {
         const turn = (l.closed.x - l.hinge.x) * (l.open.y - l.hinge.y) - (l.closed.y - l.hinge.y) * (l.open.x - l.hinge.x) > 0 ? 1 : 0
         return <g key={k}>
-          <path d={`M${l.hinge.x} ${l.hinge.y}L${l.closed.x} ${l.closed.y}A${l.r} ${l.r} 0 0 ${turn} ${l.open.x} ${l.open.y}Z`} fill="#30343b" fillOpacity={0.06} />
-          <path d={`M${l.closed.x} ${l.closed.y}A${l.r} ${l.r} 0 0 ${turn} ${l.open.x} ${l.open.y}`} {...line} stroke="#5b5148" strokeWidth={1} strokeDasharray="3 3" />
+          <path d={`M${l.hinge.x} ${l.hinge.y}L${l.closed.x} ${l.closed.y}A${l.r} ${l.r} 0 0 ${turn} ${l.open.x} ${l.open.y}Z`} fill="#30343b" fillOpacity={0.12} />
+          <path d={`M${l.closed.x} ${l.closed.y}A${l.r} ${l.r} 0 0 ${turn} ${l.open.x} ${l.open.y}`} {...line} stroke="#4a3b2c" strokeWidth={1.5} strokeDasharray="4 3" />
           {L(l.hinge, l.open, { stroke: hex(o.color, '#5b4030'), strokeWidth: 3.5 })}
         </g>
       })}
@@ -154,71 +159,64 @@ export function sizeSpot(geo: Geo, e: RoomEdge, k: number) {
   const mid = e.at, outside = !w.between && dot(w.out, inward) < 0
   return { ...add(mid, inward, outside ? -(w.wall.t + 15 / k) : 14 / k), angle: (Math.atan2(d.y, d.x) * 180) / Math.PI }
 }
-export const Sizes = memo(function Sizes({ geo, k, look, unit: u, skip }: { geo: Geo; k: number; look: Look; unit: Unit; skip?: string[] }) {
-  return <>{[...geo.byId.values()].filter((w) => w.wall.low && !w.curved && w.len * k > 60 && !skip?.includes(w.wall.id)).map((w) => <Tape key={w.wall.id} {...add(add(w.a, w.dir, w.len / 2), w.out, w.wall.t + 14 / k)} angle={(Math.atan2(w.dir.y, w.dir.x) * 180) / Math.PI} text={fmt(w.len, u)} k={k} look={look} data-size={w.wall.id} style={{ cursor: 'pointer' }} />)}{geo.rooms.flatMap((r) => r.edges.filter((e) => e.len * k > 46 && !skip?.includes(e.wall)).map((e, n) => <Tape key={r.key + e.wall + n} {...sizeSpot(geo, e, k)} text={fmt(e.len, u)} k={k} look={look} data-size={e.wall} style={{ cursor: 'pointer' }} />))}</>
+export const Sizes = memo(function Sizes({ geo, k, look, unit: u, skip, outer }: { geo: Geo; k: number; look: Look; unit: Unit; skip?: string[]; /** outside walls by their outside */ outer?: boolean }) {
+  // a wall without a room has its size on the side it was measured
+  const inRoom = new Set(geo.rooms.flatMap((r) => r.edges.map((e) => e.wall)))
+  return <>{[...geo.byId.values()].filter((w) => !inRoom.has(w.wall.id) && !w.curved && w.len * k > 60 && !skip?.includes(w.wall.id)).map((w) => <Tape key={w.wall.id} {...add(add(w.a, w.dir, w.len / 2), w.out, -14 / k)} angle={(Math.atan2(w.dir.y, w.dir.x) * 180) / Math.PI} text={fmt(w.len, u)} k={k} look={look} data-size={w.wall.id} data-face="near" style={{ cursor: 'pointer' }} />)}{geo.rooms.flatMap((r) => r.edges.filter((e) => e.len * k > 46 && !skip?.includes(e.wall)).map((e, n) => {
+    const w = geo.byId.get(e.wall)!, inward = { x: -e.run.y, y: e.run.x }, out = outer && !w.curved && !w.between ? facesOf(geo, e.wall).find((f) => dot(f.n, inward) < 0 && !f.room) : undefined, angle = angleOf(e.run)
+    return <Tape key={r.key + e.wall + n} {...(out ? { ...add(out.at, out.n, 15 / k), angle } : sizeSpot(geo, e, k))} text={fmt(out?.len ?? e.len, u)} k={k} look={look} data-size={e.wall} data-face={dot(w.out, inward) > 0 !== !!out ? 'far' : 'near'} style={{ cursor: 'pointer' }} />
+  }))}</>
 })
-/** A room's name, on a small card: beside the house where the room has an outside wall, in a corner of the room where it hasn't. faint: there's no clear spot for it, so it lets the furniture through. */
-export interface Tag { key: string; zone?: boolean; yard?: boolean; name: string; area: number; at: { x: number; y: number }; out?: boolean; short?: boolean; faint?: boolean }
-export const tagSize = (name: string, short = false) => name.length * 7.3 + (short ? 20 : 72)
-const TAG = 24
-export const Names = memo(function Names({ tags, k, look, unit: u, picked, still }: { still?: boolean; tags: Tag[]; k: number; look: Look; unit: Unit; picked?: string }) {
-  return <>{tags.filter((r) => Math.sqrt(r.area) * k > (r.out ? 45 : 70)).map((r) => {
-    const on = picked === r.key, w = tagSize(r.name, r.short)
+/** A name written on the floor, in the middle of its room or as near to it as the furniture lets it. size: of the letters, on the screen. short: without the area. covered: there's no clear spot, so it only shows while the room is pointed at or chosen. */
+export interface Tag { key: string; zone?: boolean; yard?: boolean; name: string; area: number; at: { x: number; y: number }; size: number; short?: boolean; covered?: boolean; /** the floor it's on, for letters that show up on it */ floor: string; /** nobody has named this room yet */ blank?: boolean }
+const letters = (name: string, size: number) => name.length * size * 0.57 + 6, lines = (size: number, short?: boolean) => size * 1.25 + (short ? 0 : 15)
+/** Its box on the plan, from corner to corner. */
+export const tagBox = (t: Pick<Tag, 'name' | 'size' | 'short' | 'at'>, k: number) => { const w = Math.max(letters(t.name, t.size), t.short ? 0 : 50) / k / 2, h = lines(t.size, t.short) / k / 2; return { x0: t.at.x - w, x1: t.at.x + w, y0: t.at.y - h, y1: t.at.y + h } }
+const bright = (c: string) => { const n = parseInt(c.slice(1, 7), 16); return (((n >> 16) & 255) * 0.299 + ((n >> 8) & 255) * 0.587 + (n & 255) * 0.114) / 255 }
+/** strong: the one that's pointed at or chosen. */
+export const Names = memo(function Names({ tags, k, unit: u, strong }: { tags: Tag[]; k: number; unit: Unit; strong?: boolean }) {
+  return <g pointerEvents="none" fontFamily="-apple-system, 'Segoe UI', Inter, system-ui, sans-serif" textAnchor="middle">{tags.map((t) => {
+    const dark = bright(t.floor) < 0.45, ink = dark ? '#ffffff' : '#23262c', top = -lines(t.size, t.short) / 2
     return (
-      <g key={r.key} {...(r.yard ? { 'data-yard': r.key, 'data-tag': 1 } : r.zone ? { 'data-zone': r.key, 'data-tag': 1 } : { 'data-name': r.key })} data-out={r.out || undefined} transform={`translate(${r.at.x} ${r.at.y}) scale(${1 / k})`} className="name" style={{ cursor: 'pointer' }} pointerEvents={(r.faint && !on) || (still && r.yard) ? 'none' : undefined} opacity={r.faint && !on ? 0.5 : 1}>
-        <rect x={-w / 2} y={-TAG / 2} width={w} height={TAG} rx={8} fill={on ? look.tape : '#ffffff'} fillOpacity={on ? 1 : 0.86} />
-        <text textAnchor={r.short ? 'middle' : 'start'} x={r.short ? 0 : -w / 2 + 10} y={4.5} fontSize={12.5} fontWeight={600} fill="#23262c" fontFamily="-apple-system, 'Segoe UI', Inter, system-ui, sans-serif">{r.name}</text>
-        {!r.short && <text textAnchor="end" x={w / 2 - 9} y={4.5} fontSize={11} fill="#4a4f58" fontFamily="-apple-system, 'Segoe UI', Inter, system-ui, sans-serif">{fmtArea(r.area, u)}</text>}
+      <g key={t.key} {...(t.yard || t.zone ? { 'data-area': t.key } : { 'data-name': t.key })} data-covered={t.covered || undefined} transform={`translate(${t.at.x} ${t.at.y}) scale(${1 / k})`} fill={ink} stroke={t.floor} strokeOpacity={strong ? 0.95 : 0.6} strokeWidth={strong ? 5 : 3} strokeLinejoin="round" opacity={strong ? 1 : t.blank ? 0.6 : 0.78} style={{ paintOrder: 'stroke' }}>
+        <text y={top + t.size * 0.98} fontSize={t.size} fontWeight={600} style={{ paintOrder: 'stroke' }}>{t.name}</text>
+        {!t.short && <text y={top + t.size * 1.25 + 11} fontSize={11.5} fillOpacity={0.85} style={{ paintOrder: 'stroke' }}>{fmtArea(t.area, u)}</text>}
       </g>
     )
-  })}</>
+  })}</g>
 })
 type P2 = { x: number; y: number }
-/** The names to show, each clear of the furniture and of each other. */
-export function tagsOf(geo: Geo, zones: Zone[], items: Item[], k: number, beside = true, dims = true, yards: Yard[] = []): Tag[] {
-  const stuff = items.filter((i) => i.h > 3 && i.z < 200).flatMap(footprint), taken: P2[][] = [], h = TAG / k
-  const box = (c: P2, w: number, g = 0): P2[] => [{ x: c.x - w / 2 - g, y: c.y - h / 2 - g }, { x: c.x + w / 2 + g, y: c.y - h / 2 - g }, { x: c.x + w / 2 + g, y: c.y + h / 2 + g }, { x: c.x - w / 2 - g, y: c.y + h / 2 + g }]
-  const swings = geo.openings.flatMap(leaves).map((l) => [l.hinge, l.closed, l.open])
+/** The names to show, each clear of the furniture, the sizes and each other where there's space. */
+export function tagsOf(geo: Geo, zones: Zone[], items: Item[], k: number, dims = true, yards: Yard[] = []): Tag[] {
+  const stuff = items.filter((i) => i.h > 3 && i.z < 200).flatMap(footprint), taken: P2[][] = [], swings = geo.openings.flatMap(leaves).map((l) => [l.hinge, l.closed, l.open])
   if (dims) for (const r of geo.rooms) for (const e of r.edges) if (e.len * k > 46) { const c = sizeSpot(geo, e, k), d = e.run, n = { x: -d.y, y: d.x }, a = 30 / k, b = 11 / k; stuff.push([add(add(c, d, -a), n, -b), add(add(c, d, a), n, -b), add(add(c, d, a), n, b), add(add(c, d, -a), n, b)]) }
-  /** Tucked into the top left corner, or as near to it as there's space. */
-  const within = (poly: P2[], name: string): Omit<Tag, 'key' | 'name' | 'area'> => {
-    const x0 = Math.min(...poly.map((p) => p.x)), x1 = Math.max(...poly.map((p) => p.x)), y0 = Math.min(...poly.map((p) => p.y))
-    for (const short of (x1 - x0) * k < tagSize(name) + 24 ? [true] : [false, true]) {
-      const w = tagSize(name, short) / k, home = { x: x0 + w / 2 + 8 / k, y: y0 + (dims ? 40 : 20) / k }, at = labelSpot(poly, home, w + 6 / k, h + 6 / k, [...stuff, ...swings, ...taken]); if (at) { taken.push(box(at, w)); return { at, short } }
-    }
-    const w = tagSize(name, true) / k; return { at: { x: x0 + w / 2 + 8 / k, y: y0 + 40 / k }, short: true, faint: true }
-  }
-  /** Beside the house, in line with the room. Above or below it first, since names run sideways. */
-  const outside = (r: Geo['rooms'][number], name: string) => {
-    const w = tagSize(name) / k, all: { at: P2; cost: number }[] = []
-    for (const e of r.edges) {
-      if (e.curved) continue
-      const g = geo.walls.find((q) => q.wall.id === e.wall); if (!g || g.between) continue
-      const out = { x: e.run.y, y: -e.run.x }; if (dot(g.out, out) < 0) continue
-      const ext = (Math.abs(out.x) * w + Math.abs(out.y) * h) / 2, far = g.wall.t + (dims ? 32 : 10) / k + ext, flat = Math.abs(out.y) > 0.7, room = Math.max(0, (e.len - (flat ? w : h)) / 2)
-      // a second row when the names next door are in the way
-      for (const row of flat ? [0, 1] : [0]) for (const f of [0, -0.5, 0.5, -1, 1]) all.push({ at: add(add(e.at, out, far + (row * (TAG + 5)) / k), e.run, f * room), cost: row * 90 + (flat ? 0 : 300) + (e.len * k < 34 ? 400 : 0) + (flat && e.len < w ? 40 : 0) + Math.abs(f) * 60 - Math.min(100, (e.len * k) / 10) - (out.y < -0.7 ? 20 : 0) })
-    }
-    for (const { at } of all.sort((a, b) => a.cost - b.cost)) {
-      const b = box(at, w, 4 / k)
-      if (geo.rooms.some((q) => [at, ...b, { x: at.x, y: b[0].y }, { x: at.x, y: b[2].y }].some((p) => inside(p, q.poly)) || q.poly.some((p) => inside(p, b))) || geo.walls.some((q) => overlap(q.quad, b) > 0.2) || [...stuff, ...swings, ...taken].some((q) => overlap(q, b) > 0.2)) continue
-      taken.push(b); return at
+  /** The biggest letters that fit, the area only when there's space for it too. */
+  const put = (poly: P2[], name: string, home: P2, steps: [number, boolean][], off: P2[][] = []): Pick<Tag, 'at' | 'size' | 'short' | 'covered'> | null => {
+    for (const [size, short] of steps) {
+      const q = tagBox({ name, size, short, at: home }, k), w = q.x1 - q.x0, h = q.y1 - q.y0, at = labelSpot(poly, home, w + 6 / k, h + 6 / k, [...off, ...stuff, ...swings, ...taken])
+      if (at) { taken.push([{ x: at.x - w / 2, y: at.y - h / 2 }, { x: at.x + w / 2, y: at.y - h / 2 }, { x: at.x + w / 2, y: at.y + h / 2 }, { x: at.x - w / 2, y: at.y + h / 2 }]); return { at, size, short } }
     }
     return null
   }
-  const mine: Tag[] = zones.map((z) => { const o = outline(z); return { key: z.id, zone: true, name: z.name, area: areaOf(o), ...within(o, z.name) } })
+  const ROOM: [number, boolean][] = [[15, false], [13, false], [13, true], [11, true]]
+  const inRoom = (poly: P2[], name: string, home: P2) => put(poly, name, home, ROOM) ?? { at: home, size: 13, short: true, covered: true }
+  const base = (l: FloorLook) => pieceOf(finishOf(l)).base, all: Tag[] = []
+  for (const z of zones) { const o = outline(z), c = heart(o), t = inRoom(o, z.name, c), r = geo.rooms.find((q) => inside(c, q.poly)); all.push({ key: z.id, zone: true, name: z.name, area: areaOf(o), floor: z.floor ? base(z as FloorLook) : r ? base(r.look) : '#ffffff', ...t }) }
   // an open room without a name, but with named areas in it, needs no name
-  const all = [...geo.rooms.filter((r) => r.name || !zones.some((z) => inside(heart(outline(z)), r.poly))).map((r): Tag => { const name = r.name || 'Room', at = beside ? outside(r, name) : null; return { key: r.key, name, area: r.area, ...(at ? { at, out: true } : within(r.poly, name)) } }), ...mine]
+  for (const r of geo.rooms) { if (!r.name && zones.some((z) => inside(heart(outline(z)), r.poly))) continue; const name = r.name || 'Room', t = inRoom(r.poly, name, r.label); all.push({ key: r.key, name, area: r.area, floor: base(r.look), blank: !r.name, ...t }) }
   // the ground outside: just its name, clear of the house and of whatever lies on top of it, or nowhere
   const house = [...geo.rooms.map((r) => r.poly), ...geo.walls.map((w) => w.quad)], shapes = yards.map(outline)
   yards.forEach((y, n) => {
-    const o = shapes[n], w = tagSize(y.name, true) / k, xs = o.map((p) => p.x), ys = o.map((p) => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys), wide = Math.max(...xs) - x0, high = Math.max(...ys) - y0
-    if (Math.min(wide, high) * k < TAG || Math.max(wide, high) * k < 70 || !y.name) return
-    // a lawn is named in its corner, a driveway in the middle
-    const big = wide * k > 420 && high * k > 260, c0 = heart(o), up = { x: c0.x, y: c0.y - 48 / k }, mid = high * k > 170 && inside(up, o) ? up : c0 /* clear of the sizes, once it's chosen */, off = [...house, ...taken, ...stuff], free = (c: P2) => { const b = box(c, w, 4 / k); return inside(c, o) && !off.some((q) => overlap(q, b) > 0.2) && !shapes.slice(n + 1).some((q) => inside(c, q)) }, at = labelSpot(o, big ? { x: x0 + w / 2 + 14 / k, y: y0 + 26 / k } : mid, w + 6 / k, h + 6 / k, [...house, ...shapes.slice(n + 1), ...stuff, ...swings, ...taken])
-      // too narrow for its name, like most driveways: across the middle, over the edges
-      ?? (big ? undefined : [mid, c0, { x: c0.x, y: c0.y + 48 / k }].find(free))
-    if (at) { taken.push(box(at, w, 4 / k)); all.push({ key: y.id, yard: true, name: y.name, area: Infinity, at, short: true }) }
+    const o = shapes[n], xs = o.map((p) => p.x), ys = o.map((p) => p.y), x0 = Math.min(...xs), y0 = Math.min(...ys), wide = Math.max(...xs) - x0, high = Math.max(...ys) - y0
+    if (Math.min(wide, high) * k < 24 || Math.max(wide, high) * k < 70 || !y.name) return
+    // a lawn goes round the house, so it's named in its corner. A driveway in the middle
+    const big = wide * k > 420 && high * k > 260, c0 = heart(o), home = big ? { x: x0 + letters(y.name, 14) / 2 / k + 14 / k, y: y0 + 26 / k } : c0, off = [...house, ...shapes.slice(n + 1)], floor = base(y as unknown as FloorLook)
+    let t = put(o, y.name, home, [[14, true], [12, true]], off)
+    if (!t && !big) { // too narrow for its name, like most driveways: across the middle, over the edges
+      const q = tagBox({ name: y.name, size: 12, short: true, at: c0 }, k), b = [{ x: q.x0, y: q.y0 }, { x: q.x1, y: q.y0 }, { x: q.x1, y: q.y1 }, { x: q.x0, y: q.y1 }]
+      if (inside(c0, o) && ![...house, ...taken, ...stuff].some((s) => overlap(s, b) > 0.2) && !shapes.slice(n + 1).some((s) => inside(c0, s))) { taken.push(b); t = { at: c0, size: 12, short: true } }
+    }
+    if (t) all.push({ key: y.id, yard: true, name: y.name, area: Infinity, floor, ...t, short: true })
   })
   return all
 }

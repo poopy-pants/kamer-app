@@ -1,6 +1,7 @@
 import type { ReactNode } from 'react'
 import { CURTAINS } from '../model/curtains'
 import { DOOR, FRAME } from '../model/paint'
+import type { WallKind } from '../model/joints'
 import type { Curtain, OpeningKind } from '../model/types'
 
 /** Choose by how it looks: a small picture for each. */
@@ -19,6 +20,9 @@ export const OPENINGS: { id: OpeningKind; name: string; pic: ReactNode }[] = [
   { id: 'arch', name: 'Open doorway', pic: <Svg><path d="M5 3h38v35H33V9H15v29H5z" fill="#f4f2ec" /></Svg> },
   { id: 'window', name: 'Window', pic: <Svg><path d="M7 7h34v25H7z" fill={FRAME} /><path d="M9.500 9.500h13v20h-13zM25.500 9.500h13v20h-13z" fill={GLASS} /><path d="M4.500 34h39" strokeWidth={2.4} /></Svg> },
 ]
+/** Seen from above and a little from the front: how thick and how high. */
+const block = (w: number, h: number) => <><path d={`M6 ${36 - h}h${36 - w}l${w * 0.7} ${-w * 0.6}H${6 + w * 0.7}z`} fill="#ffffff" /><path d={`M6 ${36 - h}h${36 - w}v${h}H6z`} fill="#e6e2d8" /><path d={`M${42 - w} ${36 - h}l${w * 0.7} ${-w * 0.6}v${h}l${-w * 0.7} ${w * 0.6}z`} fill="#c9c4b8" /></>
+export const WALL_KINDS: { id: WallKind; name: string; pic: ReactNode }[] = [{ id: 'in', name: 'Wall', pic: <Svg>{block(6, 27)}</Svg> }, { id: 'yard', name: 'Garden wall', pic: <Svg>{block(11, 12)}<path d="M4 38.500q2-5 4 0q2-6 4 0M36 38.500q2-5 4 0" stroke="#6d8c57" /></Svg> }]
 const Pane = ({ children }: { children?: ReactNode }) => <Svg><path d="M8 6h32v28H8z" fill={GLASS} /><path d="M24 6v28" />{children}</Svg>
 const folds = (x: number, w: number, n: number) => Array.from({ length: n - 1 }, (_, k) => `M${x + (w * (k + 1)) / n} 6V36`).join('')
 const HANGS: Record<Curtain['style'], ReactNode> = {

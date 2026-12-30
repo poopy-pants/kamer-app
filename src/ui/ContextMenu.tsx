@@ -3,7 +3,7 @@ import type { Opening, Pt } from '../model/types'
 import { uid } from '../model/types'
 import { clamp, inside, isBent, perp } from '../model/geometry'
 import { bendWall, settle } from '../model/edit'
-import { detachWall, isLoose } from '../model/joints'
+import { detachWall, isLoose, kindOf, makeKind } from '../model/joints'
 import { isUnit, UNITS, unitOf } from '../model/kitchen'
 import { canHang } from '../model/curtains'
 import { seen } from '../model/modes'
@@ -45,13 +45,15 @@ function lines(at: Pt): Line[] {
       { name: 'Duplicate', keys: `${MOD}D`, do: duplicate }, { name: 'Copy', keys: `${MOD}C`, do: copySelected }, { name: 'Cut', keys: `${MOD}X`, do: cutSelected }, ...(chosen.length > 1 && !(grouped && new Set(chosen.map((q) => q.group)).size === 1) ? [{ name: 'Group', keys: `${MOD}G`, do: groupSelected }] : []), ...(grouped ? [{ name: 'Ungroup', keys: `⇧${MOD}G`, do: ungroupSelected }] : []), null,
       { name: 'Turn right', keys: 'E', off: all, do: () => turnSelected(90) }, { name: 'Turn left', keys: 'Q', off: all, do: () => turnSelected(-90) },
       { name: 'Back against the wall', keys: 'B', off: all, do: () => patchItems(sel.ids, (q) => (q.locked ? {} : backToWall(q, geo) ?? {})) },
-      { name: all ? 'Unlock' : 'Lock in place', do: () => patchItems(sel.ids, () => ({ locked: !all })) }, null, { ...del, off: all }]
+      { name: all ? 'Unlock' : 'Lock in place', do: () => patchItems(sel.ids, () => ({ locked: !all })) },
+      ...(prefs.warn ? [chosen.every((q) => q.fine) ? { name: 'Warn if it doesn’t fit', do: () => patchItems(sel.ids, () => ({ fine: undefined })) } : { name: 'Don’t warn about this', do: () => patchItems(sel.ids, () => ({ fine: true })) }] : []), null, { ...del, off: all }]
   }
   if (sel?.type === 'wall') {
     const w = geo.byId.get(sel.ids[0]); if (!w) return []
     const n = perp(w.dir), out = Math.sign(n.x * w.out.x + n.y * w.out.y) || 1, bent = isBent(w.wall)
+    const kinds: Line[] = ([['in', 'Make it an ordinary wall'], ['yard', 'Make it a garden wall']] as const).filter(([k]) => k !== kindOf(w.wall)).map(([k, name]) => ({ name, do: () => { if (!locked()) edit((p) => makeKind(p, [w.wall.id], k, prefs.wallT)) } }))
     return [{ name: 'Add a door here', do: () => place('door') }, { name: 'Add a window here', do: () => place('window') }, ...(build ? [] : [{ name: 'Fit a kitchen here', do: () => startKitchen(at) }]), null,
-      { name: bent ? 'Make it straight' : 'Curve this wall', do: () => { if (!locked()) edit((p) => bendWall(p, w.wall.id, bent ? 0 : out * 0.2)) } }, ...(isLoose(plan, w.wall.id) ? [] : [{ name: 'Detach it', do: () => { if (!locked()) edit((p) => detachWall(p, w.wall.id)) } }]), null, del]
+      { name: bent ? 'Make it straight' : 'Curve this wall', do: () => { if (!locked()) edit((p) => bendWall(p, w.wall.id, bent ? 0 : out * 0.2)) } }, ...(isLoose(plan, w.wall.id) ? [] : [{ name: 'Detach it', do: () => { if (!locked()) edit((p) => detachWall(p, w.wall.id)) } }]), null, ...kinds, null, del]
   }
   if (sel?.type === 'zone') return [...walk, null, { ...del, name: 'Remove this area' }]
   if (sel?.type === 'yard') return [{ name: 'Bring to the top', do: () => edit((p) => { const y = p.yard!.find((q) => q.id === sel.ids[0])!; p.yard = [...p.yard!.filter((q) => q !== y), y] }) }, { name: 'Put underneath', do: () => edit((p) => { const y = p.yard!.find((q) => q.id === sel.ids[0])!; p.yard = [y, ...p.yard!.filter((q) => q !== y)] }) }, null, del]

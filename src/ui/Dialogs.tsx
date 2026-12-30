@@ -32,7 +32,7 @@ function NewPlan() {
     const p = emptyPlan(name.trim() || 'My room')
     if (shape !== 'draw') { if (shape === 'round') addRound(p, 0, 0, w, prefs.wallT); else addLoop(p, pts, prefs.wallT); if (name.trim()) setRoom(p, solve(p).rooms[0], { name: name.trim() }) }
     load(p); if (prefs.mode === 'furnish' && !p.walls.length) setMode('build')
-    if (shape === 'draw') { setPrefs({ joined: true }); set({ tool: 'wall' }); useStore.getState().say('Click where the first corner goes, then type each wall’s length and press Enter.') }
+    if (shape === 'draw') { set({ tool: 'wall' }); useStore.getState().say('Click where the first corner goes, then type each wall’s length and press Enter.') }
   }
   const Pick = ({ id, title, d }: { id: typeof shape; title: string; d: string }) => <button aria-pressed={shape === id} className="flex flex-1 flex-col items-center gap-2 rounded-[16px] bg-hover p-3 font-medium" style={shape === id ? { boxShadow: 'inset 0 0 0 2px var(--tape)' } : undefined} onClick={() => setShape(id)}><svg viewBox="0 0 60 44" className="h-12" fill="none" stroke="currentColor" strokeWidth={4} strokeLinejoin="round"><path d={d} /></svg>{title}</button>
   return (
@@ -99,7 +99,7 @@ function Custom() {
 const CMD = /Mac/.test(navigator.userAgent) ? '⌘' : 'Ctrl+'
 const KEYS: [string, [string, string][]][] = [
   ['Everyday', [[`${CMD}Z`, 'Undo'], [`⇧${CMD}Z`, 'Redo'], [`${CMD}C`, 'Copy'], [`${CMD}X`, 'Cut'], [`${CMD}V`, 'Paste'], [`${CMD}D`, 'Duplicate'], [`${CMD}A`, 'Choose all furniture'], [`${CMD}G`, 'Group (with Shift: ungroup)'], ['Backspace', 'Delete what’s chosen'], ['Esc', 'Let go of everything'], [`${CMD}S`, 'Save'], [`⇧${CMD}S`, 'Save as a new file'], [`${CMD}O`, 'Open a file'], [`${CMD}N`, 'New plan'], [`${CMD}P`, 'Print or save as PDF']]],
-  ['Tools', [['V', 'Select'], ['R', 'Rectangular room'], ['W', 'Draw walls'], ['D', 'Door'], ['N', 'Window'], ['T', 'Measure'], ['P', 'Trace a photo'], ['S', 'Stairs'], ['G', 'Driveways, lawns and paving'], ['K', 'Fit a kitchen'], ['A', 'Name a part of a room'], ['C', 'Calculator'], ['Shift while drawing', 'Straight or 45°'], ['Alt while drawing', 'Ignore snapping'], ['Esc', 'Put the tool down']]],
+  ['Tools', [['V', 'Select'], ['R', 'Rectangular room'], ['W', 'Draw walls'], ['X', 'While drawing a wall: thickness on the other side'], ['D', 'Door'], ['N', 'Window'], ['T', 'Measure'], ['P', 'Trace a photo'], ['S', 'Stairs'], ['G', 'Driveways, lawns and paving'], ['K', 'Fit a kitchen'], ['A', 'Name a part of a room'], ['C', 'Calculator'], ['Shift while drawing', 'Straight or 45°'], ['Alt while drawing', 'Ignore snapping'], ['Esc', 'Put the tool down']]],
   ['Furniture', [['Click, then click', 'Pick it up, put it down'], ['Shift + click', 'Put down more of the same'], ['Alt + drag', 'Drag out a copy'], ['Right-click', 'More options'], ['Q / E', 'Turn 90°'], ['[ / ]', 'Turn 15°'], ['Shift while resizing', 'Keep the proportions'], ['Double-click', 'One item in a group'], ['Shift while turning', '15° steps'], ['Shift while moving', 'Ignore snapping. In 3D: keep to one direction, up and down too'], ['Arrows', 'Move 1 cm (Shift: 10 cm)'], ['B', 'Back against the wall']]],
   ['View', [[`${CMD}1`, 'Everything'], [`${CMD}2`, 'Structure only'], [`${CMD}3`, 'Furniture only'], ['F', 'Furniture list'], ['H', 'Hide names and sizes'], ['I', 'Side panel'], ['3', 'Plan or 3D'], ['4', 'Plan and 3D next to each other'], ['Z', 'Look at what’s chosen, in 3D'], ['0', 'Show everything'], ['Space + drag', 'Move around'], [`${CMD}scroll`, 'Zoom'], ['Page up / down', 'Floor above or below'], [`${/Mac/.test(navigator.userAgent) ? '⌥' : 'Alt+'}1 to 9`, 'Show that layout. While walking, just the number'], ['X', 'Flip between the last two layouts'], ['Y', 'Layouts side by side'], ['M', 'Magnet'], ['L', 'Lock walls'], ['?', 'This list']]],
 ]
@@ -150,7 +150,8 @@ function Prefs() {
         <div className="flex gap-2"><label className="flex-1"><span className="lab">Measure in</span><Units /></label><label className="flex-1"><span className="lab">Theme</span><select className="field" value={prefs.theme} onChange={(e) => setPrefs({ theme: e.target.value as 'dark' | 'light' })}><option value="dark">Dark</option><option value="light">Light</option></select></label></div>
         {isDesktop && <AppIcon />}
         <Size label="Thickness of new walls" value={prefs.wallT} min={2} max={100} onSet={(wallT) => setPrefs({ wallT })} />
-        <Switch label="Say when it’s tight" hint="Too little space to open or use something" on={prefs.space} onSet={(space) => setPrefs({ space })} />
+        <Switch label="Warn when things don’t fit" hint="Turns them red. You can also switch it off for one piece" on={prefs.warn} onSet={(warn) => setPrefs({ warn })} />
+        {prefs.warn && <Switch label="Say when it’s tight" hint="Too little space to open or use something" on={prefs.space} onSet={(space) => setPrefs({ space })} />}
         <Switch label="Show room names" on={prefs.names} onSet={(names) => setPrefs({ names })} />
         <Switch label="Show wall sizes" on={prefs.dims} onSet={(dims) => setPrefs({ dims })} />
         {isDesktop && <><Switch label="Look for new versions automatically" hint="Asks GitHub when Kamer opens, and offers a new version when there is one" on={prefs.autoUpdate} onSet={(autoUpdate) => setPrefs({ autoUpdate })} /><button className="btn w-full" onClick={() => { close(); checkForUpdatesNow() }}>Check for updates now</button></>}
