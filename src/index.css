@@ -1,4 +1,6 @@
 @import 'tailwindcss';
+@source not '../docs';
+@source not '../site';
 /* The same family as Silo: charcoal panels, round corners, system type. Kamer's own colour is tape-measure yellow. */
 :root { --bg: #21252c; --panel: #292e36; --card: #333943; --ink: #e9ebef; --soft: #adb2bb; --muted: #949aa4; --shade: 255 255 255; --tape: #f6c945; --on-tape: #23262c; --warn: #ff8d7c; --ring: #f6c945; --float: 0 0 0 1px rgb(255 255 255 / .07), 0 6px 20px rgb(0 0 0 / .3); --thumb: #dfe1e4; color-scheme: dark; }
 :root[data-theme='light'] { --bg: #f1f2f3; --panel: #fff; --card: #f1f2f3; --ink: #23262c; --soft: #50555e; --muted: #686e78; --shade: 0 0 0; --warn: #b92f1f; --ring: #8a6400; --float: 0 0 0 1px rgb(0 0 0 / .07), 0 6px 20px rgb(0 0 0 / .1); --thumb: #f1f2f3; color-scheme: light; }

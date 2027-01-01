@@ -1,7 +1,7 @@
 <p align="center"><img src="docs/icon.png" alt="Kamer icon" width="128" height="128" /></p>
 <h1 align="center">Kamer</h1>
 <p align="center"><b>Draw your room, put your furniture in it, and see if it fits.</b><br/>For macOS, Windows and Linux. No accounts, and your plans stay on your computer.</p>
-<p align="center"><a href="https://github.com/poopy-pants/kamer-app/releases/latest"><b>⬇ Download for macOS, Windows or Linux</b></a></p>
+<p align="center"><a href="https://github.com/poopy-pants/kamer-app/releases/latest"><b>⬇ Download for macOS, Windows or Linux</b></a> · <a href="https://poopy-pants.github.io/kamer-app/"><b>Website</b></a></p>
 <p align="center"><img src="docs/plan.png" alt="A flat drawn in Kamer, with furniture and wall sizes" width="900" /></p>
 
 ## What it does
@@ -92,6 +92,8 @@ npm test              # check the geometry and fit rules
 npm run app           # Mac: build the newest version and put it in Applications
 npm run dmg           # Mac: a DMG to pass on
 npm run tauri build   # an installer for this computer (needs the signing key)
+npm run site look     # the website, on your own computer
+npm run site          # build the website and put it online
 npm run release       # new version: GitHub builds all three platforms, then shows the release
 ```
 

@@ -1,0 +1,93 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Kamer: will the couch fit?</title>
+<meta name="description" content="Draw your room, put your furniture in it, and see if it fits. A room planner for Mac, Windows and Linux, with 3D you can walk through.">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#fffdf7">
+<meta name="color-scheme" content="light">
+<link rel="icon" href="./img/icon.png">
+<link rel="canonical" href="https://poopy-pants.github.io/kamer-app/">
+<meta property="og:type" content="website">
+<meta property="og:title" content="Will the couch fit?">
+<meta property="og:description" content="Draw your room, put your furniture in it, and find out before you buy it.">
+<meta property="og:image" content="https://poopy-pants.github.io/kamer-app/img/og.png">
+<meta name="twitter:card" content="summary_large_image">
+<link rel="preload" href="./assets/archivo.woff2" as="font" type="font/woff2" crossorigin>
+  <script type="module" crossorigin src="./assets/index.js"></script>
+  <link rel="stylesheet" crossorigin href="./assets/index.css">
+</head>
+<body>
+<a class="skip" href="#download">Skip to the downloads</a>
+<header class="nav" id="nav">
+  <a class="logo" href="#top"><img src="./img/icon.png" alt="" width="36" height="36">Kamer</a>
+  <nav aria-label="On this page"><a class="hide" href="#how">How it works</a><a class="hide" href="#live">Try it</a><a class="hide" href="#more">What it can do</a><a class="pill" href="#download">Download</a></nav>
+</header>
+
+<main id="top">
+  <section class="hero">
+    <div class="view" aria-hidden="true"><img class="poster" alt=""><canvas id="nook"></canvas></div>
+    <svg class="marks" id="marks" aria-hidden="true"><g class="gap"><path/></g></svg><span class="tag gaptag" id="gaptag" aria-hidden="true"></span>
+    <button class="dot" id="dotl" type="button" tabindex="-1" aria-hidden="true"></button><button class="dot" id="dotr" type="button" tabindex="-1" aria-hidden="true"></button>
+    <div class="ask">
+      <h1><span>Will the</span> <span class="word" id="word"><span class="letters" id="letters">couch</span><i class="a"></i><i class="b"></i><i class="c"></i><i class="d"></i><b class="grip l" data-side="-1"></b><b class="grip r" data-side="1"></b><output class="tag" id="size">215 cm</output></span> <span>fit?</span></h1>
+      <p class="answer" id="answer" aria-live="polite"><strong>Yes,</strong> with 21 cm to spare.</p>
+      <label class="slide">Width<input id="range" type="range" min="140" max="300" value="215" step="1" aria-describedby="answer"></label>
+      <div class="tries" id="tries" role="group" aria-label="What to try"><button type="button">couch</button><button type="button">bed</button><button type="button">fridge</button><button type="button">desk</button><button type="button" id="hold" aria-label="Stop changing by itself" hidden><svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path class="stop" d="M3 2h3.500v12H3zM9.500 2H13v12H9.500z"/><path class="go" d="M4 1.500v13l10-6.500z"/></svg></button></div>
+      <div class="cta"><a class="btn" data-get href="#download">Download Kamer</a><a class="link" href="./try/index.html?example">Try it in your browser</a></div>
+    </div>
+  </section>
+
+  <section class="story" id="how">
+    <div class="pinned">
+      <canvas id="house" aria-hidden="true"></canvas><div id="dims" aria-hidden="true"></div>
+      <div class="tape" aria-hidden="true"><i id="tape"></i></div>
+      <div class="caps" id="caps">
+        <div class="on"><h2>Draw your rooms.</h2><p>Type the sizes you measured. L-shaped, skew or round, Kamer works out the rest.</p></div>
+        <div><h2>Put your things in.</h2><p>More than 200 pieces at everyday sizes, and you can change every one of them to the size of yours.</p></div>
+        <div><h2>Tip it into 3D.</h2><p>It’s the same plan, standing up. Move something here and it moves on the plan too.</p></div>
+        <div><h2>And walk in.</h2><p>At eye height, past the table and up the stairs. Now you know what it’s like to live there.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section class="live" id="live">
+    <h2>This one’s real. Have a go.</h2>
+    <p>It’s the whole app, running on this page with an example flat. Drag the couch somewhere silly and see what Kamer says.</p>
+    <div class="window" id="window"><img src="./img/app.webp" srcset="./img/app-small.webp 1280w, ./img/app.webp 2560w" sizes="min(1400px, 94vw)" width="2560" height="1600" loading="lazy" alt="Kamer with a flat drawn on the left and the same flat in 3D on the right, a blue couch chosen in both"><a class="btn start" id="start" href="./try/index.html?example">Start Kamer here</a></div>
+    <p class="small only">It needs a mouse and a bit of room, so open it on a computer.</p>
+  </section>
+
+  <section class="measure" id="more">
+    <div class="pin">
+      <div class="track" id="track">
+        <h2>What else it can do, by the metre.</h2>
+        <div class="rule" aria-hidden="true"></div>
+        <article style="--at:60" class="up"><img src="./img/kitchen.webp" alt="" width="495" height="460" loading="lazy"><h3><b>60 cm</b> Kitchens</h3><p>That’s how deep a counter is. Pick a wall and Kamer fills it exactly, round the corners too.</p></article>
+        <article style="--at:81"><h3><b>81 cm</b> Doors</h3><p>An inside door needs that much room to swing. Kamer tells you when something’s in its way.</p><img src="./img/door.webp" alt="" width="444" height="460" loading="lazy"></article>
+        <article style="--at:152" class="up"><img src="./img/bed.webp" alt="" width="685" height="460" loading="lazy"><h3><b>152 cm</b> Beds</h3><p>A queen, in South Africa. All the local sizes are in there, and bunks and cots too.</p></article>
+        <article style="--at:175"><h3><b>1.75 m</b> Your car</h3><p>Draw the garage, the driveway and the garden too. Then see what’s left once it’s parked.</p><img src="./img/car.webp" alt="" width="763" height="460" loading="lazy"></article>
+        <article style="--at:260" class="up"><img src="./img/stairs.webp" alt="" width="695" height="460" loading="lazy"><h3><b>2.6 m</b> Upstairs</h3><p>Up to four floors. Stairs cut their own opening, and Kamer counts the steps.</p></article>
+        <article style="--at:300"><h3><b>3 m</b> On paper</h3><p>At 1:50 that’s 6 cm. Print to scale on A4, A3 or A2, or save it as a picture or a drawing.</p><img src="./img/print.webp" alt="" width="616" height="460" loading="lazy"></article>
+        <article style="--at:368" class="up"><img src="./img/layouts.webp" alt="" width="1091" height="380" loading="lazy"><h3><b>Or both ways</b></h3><p>Try the same room with the furniture another way round, and look at up to four next to each other.</p></article>
+      </div>
+    </div>
+  </section>
+
+  <section class="get" id="download">
+    <h2>Measure twice.<br>Buy once.</h2>
+    <p class="own">Your plans stay on your computer. There’s no account, and Kamer only goes online to look for a newer version.</p>
+    <div class="systems" id="systems">
+      <a data-os="mac" href="https://github.com/poopy-pants/kamer-app/releases/latest"><strong>Mac</strong><span>Apple silicon and Intel, macOS 13.3 or newer</span></a>
+      <a data-os="windows" href="https://github.com/poopy-pants/kamer-app/releases/latest"><strong>Windows</strong><span>Windows 10 or 11, 64-bit</span></a>
+      <a data-os="linux" href="https://github.com/poopy-pants/kamer-app/releases/latest"><strong>Linux</strong><span>AppImage, 64-bit</span></a>
+    </div>
+    <p class="small"><span id="version">Free to download.</span> <a href="https://github.com/poopy-pants/kamer-app/releases">All versions</a></p>
+    <div class="first"><h3>The first time you open it</h3><p>Kamer is made by one person and isn’t registered with Apple or Microsoft, so your computer asks if you’re sure.</p><p><b>On a Mac:</b> open it once, then go to System Settings, Privacy &amp; Security, and click Open Anyway.</p><p><b>On Windows:</b> click More info, then Run anyway.</p></div>
+  </section>
+</main>
+
+<footer><span>Made for the love<i>♥︎</i></span><nav aria-label="More"><a href="https://poopy-pants.github.io/rummage-app/">Rummage, for what’s in the cupboards</a><a href="https://github.com/poopy-pants/kamer-app">The code on GitHub</a><a href="https://github.com/poopy-pants/kamer-app/issues">Report a problem</a></nav></footer>
+</body>
+</html>
