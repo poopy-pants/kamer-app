@@ -1,39 +1,54 @@
 import type { House } from './house'
+import type { Lounge } from './lounge'
 import type { Nook, Nooks } from './nook'
 
 const $ = <T extends Element = HTMLElement>(id: string) => document.getElementById(id) as unknown as T, calm = matchMedia('(prefers-reduced-motion: reduce)').matches, root = document.documentElement, small = () => innerWidth <= 860
 const clamp = (v: number, a = 0, b = 1) => Math.max(a, Math.min(b, v)), smooth = (u: number) => u * u * (3 - 2 * u)
 
+/** Something that changes by itself, with a line that fills up, until you take over or press pause */
+function player(buttons: HTMLButtonElement[], hold: HTMLButtonElement, long: number, waits: () => boolean, step: (t: number) => void, next: () => void) {
+  let auto = false, clock = 0, last = 0, frame = 0, on = buttons[0]; const line = (v: number) => on.style.setProperty('--done', String(v)), sign = () => { hold.parentElement!.classList.toggle('stopped', !auto); hold.setAttribute('aria-label', auto ? 'Stop changing by itself' : 'Change by itself') }
+  const run = (time: number) => { frame = 0; if (!auto) return; const dt = Math.min(0.06, (time - last) / 1000); last = time; if (!document.hidden && !waits()) { clock += dt; if (clock > long) { clock = 0; next(); line(0) } else { step(clock); line(clock / long) } } frame = requestAnimationFrame(run) }
+  const me = {
+    get auto() { return auto }, go(from = 0) { if (calm) return; auto = true; clock = from; sign(); if (!frame) { last = performance.now(); frame = requestAnimationFrame(run) } }, stop() { if (auto) { auto = false; line(1); sign() } },
+    /** this one's chosen now */ pick(k: number) { clock = 0; on = buttons[k]; buttons.forEach((b, j) => { b.classList.toggle('on', j === k); if (j === k) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current') }); line(auto ? 0 : 1) },
+    none() { buttons.forEach((b) => { b.classList.remove('on'); b.removeAttribute('aria-current') }) }, ready() { hold.hidden = calm; sign() },
+  }; return me
+}
+const inView = (e: Element, part = 0.5) => { const r = e.getBoundingClientRect(); return r.top < innerHeight * part && r.bottom > innerHeight * (1 - part) }
+
+/* The lounge: one layout after the other, until you move something yourself */
+const hero = document.querySelector<HTMLElement>('.hero')!, ways = [...document.querySelectorAll<HTMLButtonElement>('#ways button:not(.hold)')], rest = $<HTMLButtonElement>('rest'), say = $('say'); let lounge: Lounge | null = null, way = 0, hand = false
+const live = player(ways, rest, 5.4, () => !inView(hero, 0.6) || hand, () => undefined, () => turn((way + 1) % ways.length)), turn = (k: number) => { way = k; live.pick(k); lounge?.show(k) }
+ways.forEach((b, k) => b.addEventListener('click', () => turn(k))); rest.addEventListener('click', () => { if (live.auto) live.stop(); else { if (!ways.some((b) => b.classList.contains('on'))) turn(way); live.go() } })
+async function room() {
+  const { Lounge } = await import('./lounge'); try { lounge = new Lounge($<HTMLCanvasElement>('lounge'), calm) } catch { document.querySelector<HTMLImageElement>('.poster')!.src = './img/poster.webp'; root.classList.add('still'); return } // no 3D here: a picture of the room instead
+  lounge.onyours = () => { live.stop(); live.none() }
+  lounge.onframe = (at) => { const s = lounge!.say; hand = !!s; say.classList.toggle('on', !!s); if (!s) return; say.textContent = s.text; say.classList.toggle('bad', s.bad); const p = at(s.at), half = say.offsetWidth / 2 + 12; say.style.transform = `translate(${Math.round(clamp(p.x, half, innerWidth - half))}px, ${Math.round(p.y)}px) translate(-50%, -50%)` }
+  Object.assign(window, { lounge }); live.ready(); setTimeout(() => { if (!live.auto && way === 0 && ways[0].classList.contains('on')) live.go(1.4) }, 1500)
+}
+live.pick(0); void room()
+
 /* Will the couch fit? The word is as wide as the thing: pull one and the other goes along. */
-const hero = document.querySelector<HTMLElement>('.hero')!, word = $('word'), letters = $('letters'), size = $('size'), answer = $('answer'), range = $<HTMLInputElement>('range'), dotl = $('dotl'), dotr = $('dotr'), gaptag = $('gaptag'), line = document.querySelector<SVGPathElement>('.marks path')!
+const fits = $('fit'), word = $('word'), letters = $('letters'), size = $('size'), answer = $('answer'), range = $<HTMLInputElement>('range'), dotl = $('dotl'), dotr = $('dotr'), gaptag = $('gaptag'), line = document.querySelector<SVGPathElement>('.marks path')!
 let s: Nooks | null = null, list: Nook[] = [{ word: 'couch', gap: 236, from: 140, to: 300, start: 215, try: 262 }], n = 0, w = 215
 const it = () => list[n]
 function put(v: number, say = true) {
   const i = it(); w = clamp(v, i.from, i.to); const u = (w - i.from) / (i.to - i.from), spare = Math.round(i.gap - w), bad = w > i.gap + 0.05
-  letters.style.setProperty('--wide', `${(62 + 63 * u).toFixed(2)}%`); size.textContent = `${Math.round(w)} cm`; range.value = String(Math.round(w)); hero.classList.toggle('bad', bad)
+  letters.style.setProperty('--wide', `${(62 + 63 * u).toFixed(2)}%`); size.textContent = `${Math.round(w)} cm`; range.value = String(Math.round(w)); fits.classList.toggle('bad', bad)
   if (say) { const text = bad ? ['No,', ` it’s ${Math.max(1, -spare)} cm too wide.`] : spare < 1 ? ['Only just.', ' There’s nothing to spare.'] : ['Yes,', ` with ${spare} cm to spare.`]; if (answer.textContent !== text.join('')) { const b = document.createElement('strong'); b.textContent = text[0]; answer.replaceChildren(b, text[1]) } }
   s?.show(i.word, w)
 }
-function take(k: number, v = list[k].start) { n = k; const i = it(); letters.textContent = i.word; range.min = String(i.from); range.max = String(i.to); tries.forEach((b, j) => { b.classList.toggle('on', j === k); if (j === k) b.setAttribute('aria-current', 'true'); else b.removeAttribute('aria-current') }); put(v) }
+function take(k: number, v = list[k].start) { n = k; const i = it(); letters.textContent = i.word; range.min = String(i.from); range.max = String(i.to); show.pick(k); put(v) }
 
 /* By itself it tries each thing once: it fits, it grows, it doesn't fit. Until you take over. */
-const tries = [...document.querySelectorAll<HTMLButtonElement>('#tries button:not(#hold)')], hold = $<HTMLButtonElement>('hold'), LONG = 7.2
-let auto = false, clock = 0, last = 0, frame = 0, held = false
-const line2 = (v: number) => tries[n].style.setProperty('--done', String(v)), waits = () => document.hidden || held || scrollY > innerHeight * 0.45 || document.activeElement === range
-const sign = () => { hold.hidden = calm || !s; root.classList.toggle('stopped', !auto); hold.setAttribute('aria-label', auto ? 'Stop changing by itself' : 'Change by itself') }
-function run(time: number) {
-  frame = 0; if (!auto) return; const dt = Math.min(0.06, (time - last) / 1000); last = time
-  if (!waits()) {
-    clock += dt; const i = it(), t = clock, ramp = (a: number, b: number) => smooth(clamp((t - a) / (b - a)))
-    if (t > LONG) { clock = 0; line2(1); take((n + 1) % list.length, list[(n + 1) % list.length].start); line2(0) } else { put(i.start + (i.try - i.start) * (ramp(2.3, 3.9) - ramp(5.6, 6.5))); line2(t / LONG) }
-  }
-  frame = requestAnimationFrame(run)
-}
-const go = () => { if (calm || !s) return; auto = true; answer.setAttribute('aria-live', 'off'); sign(); if (!frame) { last = performance.now(); frame = requestAnimationFrame(run) } }
+const tries = [...document.querySelectorAll<HTMLButtonElement>('#tries button:not(.hold)')], hold = $<HTMLButtonElement>('hold'); let held = false
+const show = player(tries, hold, 7.2, () => held || !inView(fits, 0.6) || document.activeElement === range, (t) => { const i = it(), ramp = (a: number, b: number) => smooth(clamp((t - a) / (b - a))); put(i.start + (i.try - i.start) * (ramp(2.3, 3.9) - ramp(5.6, 6.5))) }, () => take((n + 1) % list.length))
+const go = (from = 0) => { if (calm || !s) return; answer.setAttribute('aria-live', 'off'); show.go(from) }
 /** You do it yourself from here */
-const yours = () => { if (auto) { auto = false; line2(1); sign() } answer.setAttribute('aria-live', 'polite') }
-tries.forEach((b, k) => b.addEventListener('click', () => { const was = auto; answer.setAttribute('aria-live', 'polite'); clock = 0; take(k); line2(was ? 0 : 1) }))
-hold.addEventListener('click', () => { if (auto) yours(); else { clock = 2.2; go() } })
+const yours = () => { show.stop(); answer.setAttribute('aria-live', 'polite') }
+tries.forEach((b, k) => b.addEventListener('click', () => { answer.setAttribute('aria-live', 'polite'); take(k) }))
+hold.addEventListener('click', () => { if (show.auto) yours(); else go(2.2) })
 range.addEventListener('input', () => { yours(); put(Number(range.value)) })
 
 /** Pulling on one side moves the other one too, so the thing stays in the middle of its gap */
@@ -48,14 +63,14 @@ const perPixel = () => { const i = it(), was = letters.style.getPropertyValue('-
 pull(word, (e) => { const r = word.getBoundingClientRect(); return e.clientX < r.left + r.width / 2 ? -1 : 1 }, perPixel); pull(dotl, () => -1, () => s?.cm ?? 1); pull(dotr, () => 1, () => s?.cm ?? 1)
 
 async function start() {
-  const m = await import('./nook'); try { s = new m.Nooks($<HTMLCanvasElement>('nook'), calm) } catch { document.querySelector<HTMLImageElement>('.poster')!.src = './img/poster.webp'; root.classList.add('still'); return } // no 3D here: a picture of the room instead
+  const m = await import('./nook'); try { s = new m.Nooks($<HTMLCanvasElement>('nook'), calm) } catch { return }
   list = m.nooks; s.onframe = (at) => {
-    const q = s!.spots; if (!q) return; hero.classList.toggle('ready', s!.up); const [a, b] = q.gap.map(at), [l, r] = q.thing.map(at), y = Math.round(a.y)
+    const q = s!.spots; if (!q) return; fits.classList.toggle('ready', s!.up); const [a, b] = q.gap.map(at), [l, r] = q.thing.map(at), y = Math.round(a.y)
     line.setAttribute('d', `M${a.x} ${y - 9}v18M${b.x} ${y - 9}v18M${a.x} ${y}H${b.x}`); gaptag.textContent = `Gap ${it().gap} cm`; gaptag.style.transform = `translate(${Math.round((a.x + b.x) / 2)}px, ${y}px) translate(-50%, -50%)`; dotl.style.transform = `translate(${l.x}px, ${l.y}px)`; dotr.style.transform = `translate(${r.x}px, ${r.y}px)`
   }
-  put(w); Object.assign(window, { nooks: s }); list.forEach((i, k) => setTimeout(() => s!.ahead(i.word), 1500 + k * 250)); setTimeout(() => { if (range.value === '215' && n === 0) go() }, 1800); sign()
+  put(w); Object.assign(window, { nooks: s }); list.forEach((i, k) => setTimeout(() => s!.ahead(i.word), 400 + k * 250)); show.ready(); go()
 }
-take(0); line2(1); void start()
+take(0); new IntersectionObserver(([e], o) => { if (e.isIntersecting) { o.disconnect(); void start() } }, { rootMargin: '120% 0px' }).observe(fits)
 
 /* The plan that stands up, and then you go inside */
 const story = $('how'), caps = [...document.querySelectorAll<HTMLElement>('#caps > div')], dims = $('dims'); let h: House | null = null, building = false
