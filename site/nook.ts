@@ -45,7 +45,7 @@ export class Nooks extends Stage {
   get cm() { const n = this.now, v = Math.tan((n.fov * Math.PI) / 360); return (2 * v * n.far * 100) / this.H }
   protected resized() { this.frame() }
   private frame() {
-    const n = NOOKS.find((q) => q.word === this.word); if (!n) return; const small = this.W <= 860, high = small ? (this.H < 740 ? 0.39 : 0.41) : this.H < 760 ? 0.43 : 0.47
+    const n = NOOKS.find((q) => q.word === this.word); if (!n) return; const small = this.W <= 860, high = small ? (this.H < 740 ? 0.39 : this.W > 560 ? 0.37 : 0.41) : this.H < 760 ? 0.43 : 0.47
     this.lookAt({ x: 0, y: 1.02, z: n.D * 0.3 * M, yaw: 0, pitch: 0.24, far: this.far((n.W + 24) * M, 2.9, small ? 0.96 : 0.74, high), ox: 0, oy: small ? 0.27 : 0.255, fov: 28 })
   }
   private fold(q: Set3) {
